@@ -170,6 +170,43 @@ export interface VacationDataInterface {
   }[];
 }
 
+/** Solicitud aprobada que solapa el mes del reporte mensual. */
+export interface VacationMonthlyRequest {
+  id: number;
+  startDate: string; // "YYYY-MM-DD"
+  endDate: string;   // "YYYY-MM-DD"
+  /** Días hábiles de la solicitud que caen dentro del mes consultado. */
+  daysInMonth: number;
+  /** Días hábiles de la solicitud completa (puede cruzar de mes). */
+  totalDays: number;
+}
+
+export interface VacationMonthlyEmployee {
+  employeeId: number;
+  name: string;
+  area: string;
+  /** Slug con el que se indexa `profiles` de get-vacation-stats. */
+  key: string;
+  days: number;
+  requests: VacationMonthlyRequest[];
+}
+
+export interface VacationMonthlyArea {
+  area: string;
+  employees: number;
+  days: number;
+}
+
+/** Respuesta de GET /api/permissions/vacation-monthly-report. */
+export interface VacationMonthlyReport {
+  year: number;
+  month: number;
+  totalDays: number;
+  totalEmployees: number;
+  byArea: VacationMonthlyArea[];
+  employees: VacationMonthlyEmployee[];
+}
+
 // ─── Permisos ────────────────────────────────────────────────────────────────
 
 export type PermissionRequestsType = {
@@ -183,6 +220,8 @@ export type PermissionRequestsType = {
   requestDate: string;
   startDate: string;
   status: string;
+  /** Id del jefe del empleado; opcional porque el backend viejo no lo manda. */
+  supervisorId?: number;
 };
 
 export type PermissionsDataType = {
@@ -211,6 +250,8 @@ export type PermissionsDataType = {
     frequentDates?: string[];
   }[];
   supervisor: string;
+  /** Id del supervisor: cada entrada es un equipo, no un área. */
+  supervisorId?: number;
   totalEmployees: number;
   totalHours: number;
   totalPermissions: number;

@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useVacationData } from "../../_hooks/use-vacations";
+import { VacationMonthlyReport } from "./vacation-monthly-report";
 import { DashboardSkeleton } from "../shared/dashboard-skeleton";
 import { AreaFilter } from "../shared/area-filter";
 import { normalizeStatus } from "../../_lib/status";
@@ -980,6 +981,13 @@ export function VacationView({ onBack, allowedArea }: VacationViewProps) {
           </div>
         </CardContent>
       </Card>
+
+      {/* Reporte mensual: quién tomó vacaciones en el mes elegido. Respeta el área
+          seleccionada y abre el mismo perfil que la lista de arriba. */}
+      <VacationMonthlyReport
+        area={selectedArea === "Todas" ? null : selectedArea}
+        onEmployeeClick={handleVacationEmployeeClick}
+      />
     </div>
     {/* Vacation Employee Detail Modal */}
     <Dialog

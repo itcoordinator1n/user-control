@@ -100,10 +100,19 @@ function formatDateTime(isoString: string) {
   return { date: dateStr, time: timeStr };
 }
 
+// Nombre completo del supervisor, o nombre + primer apellido si no cabe en la tarjeta.
+function shortSupervisorName(fullName: string) {
+  const name = (fullName ?? "").trim();
+  if (name.length <= 24) return name;
+  return name.split(/\s+/).slice(0, 2).join(" ");
+}
+
 export default function PermissionsDashboard({ showPermissionDetail, setShowPermissionDetail }: PermissionsDashboardProps) {
   const [showFilters, setShowFilters] = useState(false)
   const [showAreaCards, setShowAreaCards] = useState(true)
   const [selectedArea, setSelectedArea] = useState("Todas")
+  // Supervisor elegido en las tarjetas; null = todos. Las tarjetas son por jefe, no por área.
+  const [selectedSupervisorId, setSelectedSupervisorId] = useState<number | null>(null)
   const [selectedPeriod, setSelectedPeriod] = useState("Este Mes")
   const [searchTerm, setSearchTerm] = useState("")
   const [currentEmployeePage, setCurrentEmployeePage] = useState(1)
@@ -138,6 +147,36 @@ export default function PermissionsDashboard({ showPermissionDetail, setShowPerm
     if (!permissionsData) return [];
     return Array.from(new Set(permissionsData.map((a) => a.area)));
   }, [permissionsData]);
+
+  // Único punto de filtrado para el detalle: área del dropdown + supervisor de la tarjeta.
+  const visibleAreas = useMemo(() => {
+    if (!permissionsData) return [];
+    return permissionsData.filter(
+      (area) =>
+        (selectedArea === "Todas" || area.area === selectedArea) &&
+        (selectedSupervisorId === null || area.supervisorId === selectedSupervisorId),
+    );
+  }, [permissionsData, selectedArea, selectedSupervisorId]);
+
+  const selectedSupervisor = useMemo(
+    () => (selectedSupervisorId === null ? null : permissionsData?.find((a) => a.supervisorId === selectedSupervisorId) ?? null),
+    [permissionsData, selectedSupervisorId],
+  );
+
+  const visibleEmployeesCount = visibleAreas.reduce((acc, area) => acc + area.employees.length, 0);
+  const totalEmployeePages = Math.ceil(visibleEmployeesCount / employeesPerPage);
+
+  // Al cambiar el área del dropdown, el supervisor elegido se suelta si ya no queda entre las tarjetas.
+  const handleAreaChange = (value: string) => {
+    setSelectedArea(value);
+    setCurrentEmployeePage(1);
+    if (selectedSupervisorId !== null) {
+      const stillVisible = permissionsData?.some(
+        (area) => area.supervisorId === selectedSupervisorId && (value === "Todas" || area.area === value),
+      );
+      if (!stillVisible) setSelectedSupervisorId(null);
+    }
+  };
 
   const handleEmployeeClick = (employeeName: string) => {
     const employee = permissionsData?.flatMap((area) => area.employees.map((emp): Employee => ({ ...emp, area: area.area })))
@@ -198,10 +237,24 @@ export default function PermissionsDashboard({ showPermissionDetail, setShowPerm
     }
   }
 
-const exportToExcel = async (
-  fileName = "reporte_permisos.xlsx"
-) => {
-  if (!Array.isArray(permissionsData) || permissionsData.length === 0) return;
+// La exportación respeta los mismos filtros que la pantalla (área del dropdown y
+// supervisor de la tarjeta): exportar todo mientras se mira un equipo confundía.
+const exportToExcel = async () => {
+  if (visibleAreas.length === 0) return;
+
+  const slug = (s: string) =>
+    s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+  const sufijo = selectedSupervisor
+    ? `_${slug(selectedSupervisor.supervisor)}`
+    : selectedArea !== "Todas" ? `_${slug(selectedArea)}` : "";
+  const fileName = `reporte_permisos${sufijo}.xlsx`;
+
+  // Las solicitudes no cuelgan de las tarjetas: se filtran por los mismos criterios.
+  const visibleRequests = (permissionRequests ?? []).filter(
+    (req) =>
+      (selectedArea === "Todas" || req.area === selectedArea) &&
+      (selectedSupervisorId === null || req.supervisorId === selectedSupervisorId),
+  );
 
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "Mi App";
@@ -218,7 +271,7 @@ const exportToExcel = async (
     { header: "Promedio Permisos/Empleado", width: 30 },
   ];
 
-  permissionsData.forEach(area => {
+  visibleAreas.forEach(area => {
     summarySheet.addRow([
       area.area,
       area.supervisor,
@@ -249,7 +302,7 @@ const exportToExcel = async (
     { header: "Vie", width: 10 },
   ];
 
-  permissionsData.forEach(area => {
+  visibleAreas.forEach(area => {
     area.employees.forEach(emp => {
       detailSheet.addRow([
         area.area,
@@ -285,7 +338,7 @@ const exportToExcel = async (
     { header: "Motivo", width: 40 },
   ];
 
-  permissionRequests?.forEach(req => {
+  visibleRequests.forEach(req => {
     approvedSheet.addRow([
       req.id,
       req.employeeName,
@@ -427,7 +480,7 @@ const exportToExcel = async (
             <div className="flex flex-wrap items-center gap-4 mb-6 p-4 bg-white rounded-lg border shadow-sm transition-all duration-300 ease-in-out">
               <AreaFilter
                 value={selectedArea}
-                onChange={(v) => { setSelectedArea(v); setCurrentEmployeePage(1); }}
+                onChange={handleAreaChange}
                 areas={availableAreas}
               />
               <PeriodFilter
@@ -471,6 +524,19 @@ const exportToExcel = async (
                     <Building2 className="h-4 w-4" />
                     <strong>Área:</strong> {selectedArea}
                   </span>
+                  {selectedSupervisor && (
+                    <span className="flex items-center gap-1">
+                      <UserCheck className="h-4 w-4" />
+                      <strong>Supervisor:</strong> {selectedSupervisor.supervisor}
+                      <button
+                        type="button"
+                        onClick={() => { setSelectedSupervisorId(null); setCurrentEmployeePage(1); }}
+                        className="ml-1 text-xs text-blue-600 underline hover:text-blue-800"
+                      >
+                        Quitar
+                      </button>
+                    </span>
+                  )}
                   <span className="flex items-center gap-1">
                     <Calendar className="h-4 w-4" />
                     <strong>Período:</strong>{" "}
@@ -603,18 +669,27 @@ const exportToExcel = async (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
                   {permissionsData.map((area, index) => (
                     <Card
-                      key={`${area.area}-${index}`}
-                      className={`hover:shadow-lg transition-all duration-200 cursor-pointer transform hover:scale-105 ${selectedArea === area.area ? "ring-2 ring-blue-500 bg-blue-50 shadow-md" : "hover:bg-gray-50"
+                      key={`${area.supervisorId ?? area.supervisor}-${index}`}
+                      className={`hover:shadow-lg transition-all duration-200 cursor-pointer transform hover:scale-105 ${selectedSupervisorId !== null && selectedSupervisorId === area.supervisorId ? "ring-2 ring-blue-500 bg-blue-50 shadow-md" : "hover:bg-gray-50"
                         }`}
                       onClick={() => {
-                        setSelectedArea(area.area)
+                        // Segundo click sobre la misma tarjeta deselecciona.
+                        setSelectedSupervisorId((prev) => (prev === area.supervisorId ? null : area.supervisorId ?? null))
                         setCurrentEmployeePage(1)
                       }}
                     >
                       <CardHeader className="pb-3">
-                        <div className="flex items-center justify-between">
-                          <CardTitle className="text-sm font-medium text-gray-600">{area.area}</CardTitle>
-                          <Building2 className="h-4 w-4 text-gray-400" />
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <CardTitle className="text-sm font-semibold text-gray-800 truncate" title={area.supervisor}>
+                              {shortSupervisorName(area.supervisor)}
+                            </CardTitle>
+                            <p className="text-xs text-gray-500 flex items-center gap-1 mt-0.5">
+                              <Building2 className="h-3 w-3 text-gray-400 shrink-0" />
+                              <span className="truncate">{area.area}</span>
+                            </p>
+                          </div>
+                          <UserCheck className="h-4 w-4 text-gray-400 shrink-0" />
                         </div>
                       </CardHeader>
                       <CardContent className="space-y-3">
@@ -724,7 +799,9 @@ const exportToExcel = async (
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <Users className="h-5 w-5" />
-                Detalle de Permisos por Empleado - {selectedArea === "Todas" ? "Todas las Áreas" : selectedArea}
+                {selectedSupervisor
+                  ? `Equipo de ${selectedSupervisor.supervisor} · ${selectedSupervisor.area}`
+                  : `Detalle de Permisos por Empleado - ${selectedArea === "Todas" ? "Todas las Áreas" : selectedArea}`}
               </CardTitle>
             </CardHeader>
             <CardContent>
@@ -749,17 +826,14 @@ const exportToExcel = async (
                       </SelectContent>
                     </Select>
                     <div className="text-sm text-gray-500">
-                      Total:{" "}
-                      {permissionsData?.filter((area) => selectedArea === "Todas" || area.area === selectedArea)
-                        .reduce((acc, area) => acc + area.employees.length, 0)}{" "}
-                      empleados
+                      Total: {visibleEmployeesCount} empleados
                     </div>
                   </div>
                 </div>
 
                 {/* Employee Permission List */}
                 <div className="space-y-3">
-                  {permissionsData?.filter((area) => selectedArea === "Todas" || area.area === selectedArea)
+                  {visibleAreas
                     .flatMap((area) =>
                       area.employees
                         .filter(
@@ -807,24 +881,12 @@ const exportToExcel = async (
                 </div>
 
                 {/* Pagination */}
-                {permissionsData &&  Math.ceil(
-                  (permissionsData.filter((area) => selectedArea === "Todas" || area.area === selectedArea)
-                    .reduce((acc, area) => acc + area.employees.length, 0) / employeesPerPage) 
-                ) > 1 && (
+                {totalEmployeePages > 1 && (
                     <div className="flex justify-between items-center pt-4 border-t">
                       <div className="text-sm text-gray-500">
                         Mostrando {(currentEmployeePage - 1) * employeesPerPage + 1} a{" "}
-                        {Math.min(
-                          currentEmployeePage * employeesPerPage,
-                          permissionsData!
-                            .filter((area) => selectedArea === "Todas" || area.area === selectedArea)
-                            .reduce((acc, area) => acc + area.employees.length, 0),
-                        )}{" "}
-                        de{" "}
-                        {permissionsData!
-                          .filter((area) => selectedArea === "Todas" || area.area === selectedArea)
-                          .reduce((acc, area) => acc + area.employees.length, 0)}{" "}
-                        empleados
+                        {Math.min(currentEmployeePage * employeesPerPage, visibleEmployeesCount)} de{" "}
+                        {visibleEmployeesCount} empleados
                       </div>
                       <Pagination>
                         <PaginationContent>
@@ -834,16 +896,7 @@ const exportToExcel = async (
                               className={currentEmployeePage === 1 ? "pointer-events-none opacity-50" : "cursor-pointer"}
                             />
                           </PaginationItem>
-                          {Array.from(
-                            {
-                              length: Math.ceil(
-                                permissionsData!
-                                  .filter((area) => selectedArea === "Todas" || area.area === selectedArea)
-                                  .reduce((acc, area) => acc + area.employees.length, 0) / employeesPerPage,
-                              ),
-                            },
-                            (_, i) => i + 1,
-                          ).map((page) => (
+                          {Array.from({ length: totalEmployeePages }, (_, i) => i + 1).map((page) => (
                             <PaginationItem key={page}>
                               <PaginationLink
                                 onClick={() => setCurrentEmployeePage(page)}
@@ -856,25 +909,9 @@ const exportToExcel = async (
                           ))}
                           <PaginationItem>
                             <PaginationNext
-                              onClick={() =>
-                                setCurrentEmployeePage(
-                                  Math.min(
-                                    Math.ceil(
-                                      permissionsData!
-                                        .filter((area) => selectedArea === "Todas" || area.area === selectedArea)
-                                        .reduce((acc, area) => acc + area.employees.length, 0) / employeesPerPage,
-                                    ),
-                                    currentEmployeePage + 1,
-                                  ),
-                                )
-                              }
+                              onClick={() => setCurrentEmployeePage(Math.min(totalEmployeePages, currentEmployeePage + 1))}
                               className={
-                                currentEmployeePage ===
-                                  Math.ceil(
-                                    permissionsData!
-                                      .filter((area) => selectedArea === "Todas" || area.area === selectedArea)
-                                      .reduce((acc, area) => acc + area.employees.length, 0) / employeesPerPage,
-                                  )
+                                currentEmployeePage === totalEmployeePages
                                   ? "pointer-events-none opacity-50"
                                   : "cursor-pointer"
                               }
