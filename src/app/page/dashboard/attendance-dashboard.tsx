@@ -1,12 +1,12 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { exportarAsistenciaCompleta, periodoAFechas } from "./_lib/exportar-asistencia";
-import dynamic from "next/dynamic";
 import { useDashboardPermissions } from "./_hooks/use-dashboard-permissions";
 import { useSummaryData } from "./_hooks/use-summary";
-import { DashboardSkeleton } from "./_components/shared/dashboard-skeleton";
 import { AreaFilter } from "./_components/shared/area-filter";
 import { PeriodFilter } from "./_components/shared/period-filter";
 import type { DashboardView } from "./_types/dashboard.types";
@@ -14,81 +14,64 @@ import type { DashboardView } from "./_types/dashboard.types";
 import {
   Download,
   Loader2,
-  Search,
   TrendingDown,
   TrendingUp,
   Plane,
   FileText,
   UserCheck,
   Settings,
+  AlertCircle,
+  ShieldOff,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 
-// ─── Lazy-loaded sub-views ───────────────────────────────────────────────────
-const HRAdminView = dynamic(
-  () => import("./_components/hr-admin/hr-admin-view").then((m) => m.HRAdminView),
-  { loading: () => <DashboardSkeleton />, ssr: false }
-);
-const AttendanceView = dynamic(
-  () => import("./_components/attendance/attendance-view").then((m) => m.AttendanceView),
-  { loading: () => <DashboardSkeleton />, ssr: false }
-);
-const VacationView = dynamic(
-  () => import("./_components/vacations/vacation-view").then((m) => m.VacationView),
-  { loading: () => <DashboardSkeleton />, ssr: false }
-);
-const PermissionsDashboard = dynamic(
-  () => import("./_components/permissions/permissions-view"),
-  { loading: () => <DashboardSkeleton />, ssr: false }
-);
+// ─── Rutas de cada subvista ───────────────────────────────────────────────────
+// Antes las subvistas vivían en un `useState` y la URL no cambiaba: "atrás" sacaba del
+// módulo entero y F5 volvía siempre al resumen. Ahora cada una es una ruta real bajo
+// /page/dashboard/<slug>; el middleware ya cubre `/page/dashboard(?:\/.*)?`.
+export const DASHBOARD_ROUTES: Record<DashboardView, string> = {
+  attendance:  "/page/dashboard/attendance",
+  vacations:   "/page/dashboard/vacations",
+  permissions: "/page/dashboard/permissions",
+  "hr-admin":  "/page/dashboard/hr-admin",
+};
+
+/**
+ * Lo que ve quien entra por URL a una subvista que su rol no tiene. No redirige: si
+ * lo hiciera y el resumen tampoco tuviera nada, se quedaría rebotando entre las dos.
+ */
+export function DashboardNoAccess() {
+  return (
+    <div className="min-h-screen bg-background p-6 flex items-center justify-center">
+      <div className="flex flex-col items-center gap-3 text-center">
+        <ShieldOff className="h-12 w-12 text-gray-400" />
+        <h2 className="text-xl font-semibold text-gray-800">Sin acceso a esta sección</h2>
+        <p className="max-w-sm text-sm text-gray-500">
+          Tu rol no tiene habilitada esta parte del panel.
+        </p>
+        <Button asChild variant="outline" size="sm">
+          <Link href="/page/dashboard">Volver al resumen</Link>
+        </Button>
+      </div>
+    </div>
+  );
+}
 
 // ─── Orchestrator ─────────────────────────────────────────────────────────────
 export default function AttendanceDashboard() {
+  const router = useRouter();
   const { canView, isAreaRestricted, userArea } = useDashboardPermissions();
-  const [activeView, setActiveView] = useState<DashboardView | null>(null);
 
-  // ─── Sub-view routing ────────────────────────────────────────────────────────
-  if (activeView === "attendance") {
-    return (
-      <AttendanceView
-        onBack={() => setActiveView(null)}
-        allowedArea={isAreaRestricted ? userArea : null}
-      />
-    );
-  }
-
-  if (activeView === "vacations") {
-    return (
-      <VacationView
-        onBack={() => setActiveView(null)}
-        allowedArea={isAreaRestricted ? userArea : null}
-      />
-    );
-  }
-
-  if (activeView === "permissions") {
-    return (
-      <PermissionsDashboard
-        showPermissionDetail={true}
-        setShowPermissionDetail={() => setActiveView(null)}
-      />
-    );
-  }
-
-  if (activeView === "hr-admin") {
-    return <HRAdminView onBack={() => setActiveView(null)} />;
-  }
-
-  // ─── Summary (default view) ──────────────────────────────────────────────────
-  return <DashboardSummary
-    canView={canView}
-    isAreaRestricted={isAreaRestricted}
-    userArea={userArea}
-    onNavigate={setActiveView}
-  />;
+  return (
+    <DashboardSummary
+      canView={canView}
+      isAreaRestricted={isAreaRestricted}
+      userArea={userArea}
+      onNavigate={(view) => router.push(DASHBOARD_ROUTES[view])}
+    />
+  );
 }
 
 // ─── Summary component ────────────────────────────────────────────────────────
@@ -99,14 +82,18 @@ interface SummaryProps {
   onNavigate: (view: DashboardView) => void;
 }
 
+const VISTAS: DashboardView[] = ["attendance", "vacations", "permissions", "hr-admin"];
+
 function DashboardSummary({ canView, isAreaRestricted, userArea, onNavigate }: SummaryProps) {
-  const { data: session } = useSession();
-  const { data: summary, loading } = useSummaryData();
+  const { data: session, status: sessionStatus } = useSession();
+  const { data: summary, loading, error } = useSummaryData();
   const [selectedArea, setSelectedArea] = useState(userArea ?? "Planta");
   const [selectedPeriod, setSelectedPeriod] = useState("Este Mes");
-  const [searchTerm, setSearchTerm] = useState("");
   const [exportando, setExportando] = useState(false);
   const [exportMsg, setExportMsg] = useState<string | null>(null);
+
+  // Si la sesión ya está resuelta y ninguna vista aplica, el rol no tiene nada aquí.
+  const sinSecciones = sessionStatus !== "loading" && !VISTAS.some(canView);
 
   // Este botón no tenía onClick: se veía habilitado y no descargaba nada. Usa la misma
   // exportación que la vista de Asistencia, con el área y el período de esta pantalla.
@@ -137,7 +124,7 @@ function DashboardSummary({ canView, isAreaRestricted, userArea, onNavigate }: S
       <div className="max-w-7xl mx-auto">
 
         {/* Header */}
-        <div className="flex items-center justify-between mb-6">
+        <div className="flex flex-wrap items-start justify-between gap-4 mb-6">
           <div>
             <h1 className="text-3xl font-bold text-gray-900">
               Panel de Estadísticas y Asistencia
@@ -150,11 +137,39 @@ function DashboardSummary({ canView, isAreaRestricted, userArea, onNavigate }: S
                   : "Monitorea la asistencia y métricas de rendimiento de empleados"}
             </p>
           </div>
-          <Button onClick={exportar} disabled={exportando} className="flex items-center gap-2">
-            {exportando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
-            Exportar a Excel
-          </Button>
+
+          {/* Área y período solo afectan al Excel, no a las tarjetas: por eso van pegados
+              al botón y con su rótulo. Antes estaban en una fila de "filtros" junto a un
+              buscador que no filtraba nada. */}
+          {!sinSecciones && (
+            <div className="flex flex-col items-end gap-1">
+              <span className="text-xs font-medium uppercase tracking-wide text-gray-500">
+                Filtros de exportación
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <AreaFilter
+                  value={isAreaRestricted ? (userArea ?? selectedArea) : selectedArea}
+                  onChange={isAreaRestricted ? () => {} : setSelectedArea}
+                  disabled={isAreaRestricted}
+                  includeAll={false}
+                />
+                <PeriodFilter value={selectedPeriod} onChange={setSelectedPeriod} variant="attendance" />
+                <Button onClick={exportar} disabled={exportando} className="flex items-center gap-2">
+                  {exportando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+                  Exportar a Excel
+                </Button>
+              </div>
+            </div>
+          )}
         </div>
+
+        {/* El resumen fallaba en silencio: las tarjetas quedaban en "—" sin explicar por qué. */}
+        {error && (
+          <div className="mb-4 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
+            <span className="flex-1">No se pudo cargar el resumen: {error}</span>
+          </div>
+        )}
 
         {exportMsg && (
           <div className="mb-4 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
@@ -165,26 +180,22 @@ function DashboardSummary({ canView, isAreaRestricted, userArea, onNavigate }: S
           </div>
         )}
 
-        {/* Filters */}
-        <div className="flex items-center gap-4 mb-6">
-          <AreaFilter
-            value={isAreaRestricted ? (userArea ?? selectedArea) : selectedArea}
-            onChange={isAreaRestricted ? () => {} : setSelectedArea}
-            disabled={isAreaRestricted}
-            includeAll={false}
-          />
-          <PeriodFilter value={selectedPeriod} onChange={setSelectedPeriod} variant="attendance" />
-
-          <div className="relative flex-1 max-w-md">
-            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" />
-            <Input
-              placeholder="Buscar empleados..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="pl-10"
-            />
+        {/* Rol sin ninguna vista: antes la pantalla quedaba en blanco bajo el título. */}
+        {sinSecciones && (
+          <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed py-16 text-center">
+            <ShieldOff className="h-10 w-10 text-gray-400" />
+            <p className="text-lg font-medium text-gray-800">
+              Tu rol no tiene secciones habilitadas en este panel
+            </p>
+            <p className="max-w-md text-sm text-gray-500">
+              Si creés que deberías ver asistencia, vacaciones o permisos, revisá tus permisos
+              en tu perfil o pedíselo a RR.HH.
+            </p>
+            <Button asChild variant="outline" size="sm">
+              <Link href="/page/profile">Ir a mi perfil</Link>
+            </Button>
           </div>
-        </div>
+        )}
 
         {/* Stats Cards — visible only for allowed views */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">

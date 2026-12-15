@@ -1,6 +1,6 @@
 "use client";
 
-import { LogOut, Settings, User, Moon, Sun, Shield, HelpCircle } from "lucide-react";
+import { LogOut, User, Moon, Sun, Shield } from "lucide-react";
 import Link from "next/link";
 import { useTheme } from "next-themes";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { signOut, useSession } from "next-auth/react";
 import { useEffect, useState } from "react";
+import { hasPerm } from "@/lib/auth";
 import { Button } from "./ui/button";
 import { ChevronDown } from "lucide-react";
 
@@ -35,6 +36,10 @@ export function UserAvatarMenu() {
   const { theme, setTheme } = useTheme();
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
+  // Mismo criterio que el sidebar / middleware para /page/admin
+  const puedeAdministrar =
+    hasPerm(session?.user as any, "admin", "ADMIN:USERS") ||
+    hasPerm(session?.user as any, "admin", "dashboard:all:view");
 
   useEffect(() => {
     if (session?.user?.accessToken) {
@@ -111,18 +116,14 @@ export function UserAvatarMenu() {
               <span className="font-medium">Mi Perfil</span>
             </Link>
           </DropdownMenuItem>
-          <DropdownMenuItem asChild className="cursor-pointer rounded-lg focus:bg-accent focus:text-accent-foreground">
-            <Link href="/page/admin" className="flex items-center py-2">
-              <Shield className="mr-3 h-4 w-4" />
-              <span className="font-medium">Administración</span>
-            </Link>
-          </DropdownMenuItem>
-          <DropdownMenuItem asChild className="cursor-pointer rounded-lg focus:bg-accent focus:text-accent-foreground">
-            <Link href="#" className="flex items-center py-2">
-              <Settings className="mr-3 h-4 w-4" />
-              <span className="font-medium">Configuración</span>
-            </Link>
-          </DropdownMenuItem>
+          {puedeAdministrar && (
+            <DropdownMenuItem asChild className="cursor-pointer rounded-lg focus:bg-accent focus:text-accent-foreground">
+              <Link href="/page/admin" className="flex items-center py-2">
+                <Shield className="mr-3 h-4 w-4" />
+                <span className="font-medium">Administración</span>
+              </Link>
+            </DropdownMenuItem>
+          )}
         </DropdownMenuGroup>
         <DropdownMenuSeparator className="my-2 bg-border" />
         <DropdownMenuGroup>
@@ -137,12 +138,6 @@ export function UserAvatarMenu() {
             <span className="text-[10px] bg-muted px-1.5 py-0.5 rounded text-muted-foreground capitalize">
               {theme === "dark" ? "Oscuro" : "Claro"}
             </span>
-          </DropdownMenuItem>
-          <DropdownMenuItem asChild className="cursor-pointer rounded-lg focus:bg-accent focus:text-accent-foreground">
-            <Link href="#" className="flex items-center py-2">
-              <HelpCircle className="mr-3 h-4 w-4 text-muted-foreground" />
-              <span className="font-medium">Soporte</span>
-            </Link>
           </DropdownMenuItem>
         </DropdownMenuGroup>
         <DropdownMenuSeparator className="my-2 bg-border" />

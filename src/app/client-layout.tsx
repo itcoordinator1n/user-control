@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react"
 
 import { AppSidebar } from "@/components/app-sidebar"
-import { signOut } from "next-auth/react";
 import { Navbar } from "@/components/navbar2"
 import { ThemeProvider } from "@/components/theme-provider"
 
@@ -11,7 +10,6 @@ import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
 import { useSession } from "next-auth/react"
 import PasswordChangeModal from "@/components/password-change-modal";
 import { Toaster } from "@/components/ui/toaster";
-import {jwtDecode} from "jwt-decode";
 export default function ClientLayout(
   {
     children,
@@ -20,38 +18,17 @@ export default function ClientLayout(
   }>
 
 ) {
-  const [isLoggedIn, setIsLoggedIn] = useState(false)
   const [open, setOpen] = useState(false)
   const { data: session, status } = useSession()
-  useEffect(() => {
-    console.log("estatus:",status)
-    if (status == "authenticated") {
-      setIsLoggedIn(true)
-    } else {
-      setIsLoggedIn(false)
+  // Derivado directamente del estado de sesión: evita el parpadeo
+  // "Iniciar sesión" → sidebar que producía el useState + useEffect
+  const isLoggedIn = status === "authenticated"
 
-    }
-  }, [status]);
-
-
-
-  const handleLogout = () => {
-    setIsLoggedIn(false)
-  }
   useEffect(() => {
     const getFlag = async ()=>{
       try {
-        console.log("token:",session)
-        console.log("Permisos", session && session.user ? session.user.permissions : undefined)
-        
-        if (!session || !session.user || !session.user.accessToken) {
-          console.log("No access token available yet")
-          return;
-        }
+        if (!session || !session.user || !session.user.accessToken) return;
 
-        const decoded = jwtDecode(session.user.accessToken as string);
-        console.log("Payload del token:", decoded);
-        
         const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3000";
         const res = await fetch(`${apiUrl}/api/auth/get-password-flag`, {
           method: "GET",
@@ -67,9 +44,7 @@ export default function ClientLayout(
           return
         }
         const result = await res.json();
-        console.log("Bandera",result)
         setOpen(result.changePassword)
-        console.log("Contraseña actualizada")
       } catch (error) {
         console.warn("No se pudo obtener el flag de contraseña, API no disponible:", error);
       }
@@ -88,7 +63,10 @@ export default function ClientLayout(
         <PasswordChangeModal isOpen={open} setOpen={setOpen}/>
         <Toaster />
         <ThemeProvider attribute="class" defaultTheme="light" enableSystem>
-          {!isLoggedIn ? (
+          {status === "loading" ? (
+            // Mientras se resuelve la sesión no se pinta ningún navbar
+            <div className="min-h-screen bg-white dark:bg-background" />
+          ) : !isLoggedIn ? (
             <div className="min-h-screen bg-white dark:bg-background transition-colors duration-300">
               <Navbar isLoggedIn={isLoggedIn} />
               <main className="w-full">

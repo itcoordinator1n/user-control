@@ -137,7 +137,8 @@ export interface VacationRequest {
   startDate: string;
   endDate: string;
   daysRequested: number;
-  status: "approved" | "rejected" | "pending";
+  /** El backend lo manda en español; datos viejos vienen en inglés. Normalizar con `normalizeStatus`. */
+  status: "approved" | "rejected" | "pending" | "Aprobada" | "Rechazada" | "Pendiente";
   reason: string;
   approvedBy?: string;
 }
@@ -162,6 +163,8 @@ export interface VacationDataInterface {
   trend: number;
   employees: {
     name: string;
+    /** Slug con el que se indexa `profiles`; si falta, el cliente lo deriva del nombre. */
+    key?: string;
     daysUsed: number;
     daysAccumulated: number;
   }[];
@@ -202,6 +205,10 @@ export type PermissionsDataType = {
       tuesday: string;
       wednesday: string;
     };
+    // Campos que el backend no manda hoy; la vista los trata como opcionales.
+    riskLevel?: string;
+    monthlyData?: { month: string; permissions: number; hours: number }[];
+    frequentDates?: string[];
   }[];
   supervisor: string;
   totalEmployees: number;

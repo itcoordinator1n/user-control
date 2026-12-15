@@ -124,6 +124,16 @@ const nombrarDias = (dias: number[]) => {
   return `${nombres.slice(0, -1).join(", ")} y ${nombres[nombres.length - 1]}`;
 };
 
+/**
+ * DTO de excepción → tipo de la vista. Se copian TODOS los campos: el mapeo campo por
+ * campo que había antes se olvidaba de `employeeId`, `employeeName` y `weekdays`.
+ */
+const mapExcepcion = (f: hrApi.ScheduleExceptionDTO): ScheduleException => ({
+  ...f,
+  createdAt: f.createdAt ?? "",
+  createdBy: f.createdBy ?? undefined,
+});
+
 // ─── Component ────────────────────────────────────────────────────────────────
 export function HRAdminView({ onBack }: HRAdminViewProps) {
   const [activeTab, setActiveTab] = useState<Tab>("schedules");
@@ -218,42 +228,54 @@ export function HRAdminView({ onBack }: HRAdminViewProps) {
   const [errorApi, setErrorApi] = useState<string | null>(null);
 
   const cargar = useCallback(async () => {
-    if (!token) return;
+    // Sin token no hay nada que pedir; si no se apaga el "Cargando…" se queda para siempre.
+    if (!token) { setCargando(false); return; }
     setCargando(true);
     setErrorApi(null);
-    try {
-      const [hor, grp, fes, pay, pol, emp] = await Promise.all([
-        hrApi.getSchedules(token),
-        hrApi.getScheduleGroups(token),
-        hrApi.getHolidays(new Date().getFullYear(), token),
-        hrApi.getPayExceptions(token),
-        hrApi.getTimePolicies(token),
-        hrApi.getEmployees(token),
-      ]);
-      setTiposUsuario(await hrApi.getUserTypes(token));
-      // Las áreas sin horario configurado se descartan: no hay nada que mostrar ni editar.
-      setSchedules(hor.filter(h => h.startTime && h.endTime).map(h => ({
-        id: h.id, areaId: h.areaId, area: h.area,
-        startTime: h.startTime as string, endTime: h.endTime as string,
-        graceMins: h.graceMins ?? 15,
-        grupoId: (h as { grupoId?: number | null }).grupoId ?? null,
-        grupo: (h as { grupo?: string | null }).grupo ?? null,
-        updatedAt: h.updatedAt, updatedBy: h.updatedBy,
-      })));
-      setGrupos(grp);
-      setHolidays(fes.map(f => ({ id: f.id, date: f.date, name: f.name, isNational: f.isNational, areas: f.areas })));
-      setExceptions(pay.map(e => ({
-        id: e.id, date: e.date, employeeId: e.employeeId, employeeName: e.employeeName,
-        area: e.area, reason: e.reason, status: e.status,
-        approvedBy: e.approvedBy ?? undefined, createdAt: e.createdAt ?? "",
-      })));
-      setPoliticas(pol);
-      setEmpleados(emp.map(e => ({ id: e.id, nombre: e.nombre, area: e.area })));
-    } catch (e) {
-      setErrorApi(e instanceof Error ? e.message : "No se pudo cargar la configuración");
-    } finally {
-      setCargando(false);
-    }
+    // `allSettled` y no `all`: si falla una sola petición (p. ej. tipos de usuario), las
+    // demás pestañas igual se pueblan y el error dice qué fue lo que no llegó.
+    const [hor, grp, fes, pay, pol, emp, tipos, exc] = await Promise.allSettled([
+      hrApi.getSchedules(token),
+      hrApi.getScheduleGroups(token),
+      // Sin año: se traen todos los festivos y se ordenan por fecha al pintar.
+      hrApi.getHolidays(undefined, token),
+      hrApi.getPayExceptions(token),
+      hrApi.getTimePolicies(token),
+      hrApi.getEmployees(token),
+      hrApi.getUserTypes(token),
+      // Todas las áreas de una vez: así la columna "Excepciones" tiene dato desde el inicio.
+      hrApi.getScheduleExceptions(undefined, token),
+    ]);
+
+    const errores: string[] = [];
+    const ok = <T,>(r: PromiseSettledResult<T>, aplicar: (v: T) => void) => {
+      if (r.status === "fulfilled") aplicar(r.value);
+      else errores.push(r.reason instanceof Error ? r.reason.message : String(r.reason));
+    };
+
+    // Las áreas sin horario configurado se descartan: no hay nada que mostrar ni editar.
+    ok(hor, (v) => setSchedules(v.filter(h => h.startTime && h.endTime).map(h => ({
+      id: h.id, areaId: h.areaId, area: h.area,
+      startTime: h.startTime as string, endTime: h.endTime as string,
+      graceMins: h.graceMins ?? 15,
+      grupoId: (h as { grupoId?: number | null }).grupoId ?? null,
+      grupo: (h as { grupo?: string | null }).grupo ?? null,
+      updatedAt: h.updatedAt, updatedBy: h.updatedBy,
+    }))));
+    ok(grp, setGrupos);
+    ok(fes, (v) => setHolidays(v.map(f => ({ id: f.id, date: f.date, name: f.name, isNational: f.isNational, areas: f.areas }))));
+    ok(pay, (v) => setExceptions(v.map(e => ({
+      id: e.id, date: e.date, employeeId: e.employeeId, employeeName: e.employeeName,
+      area: e.area, reason: e.reason, status: e.status,
+      approvedBy: e.approvedBy ?? undefined, createdAt: e.createdAt ?? "",
+    }))));
+    ok(pol, setPoliticas);
+    ok(emp, (v) => setEmpleados(v.map(e => ({ id: e.id, nombre: e.nombre, area: e.area }))));
+    ok(tipos, setTiposUsuario);
+    ok(exc, (v) => setSchedExceptions(v.map(mapExcepcion)));
+
+    if (errores.length) setErrorApi(Array.from(new Set(errores)).join(" · "));
+    setCargando(false);
   }, [token]);
 
   useEffect(() => { void cargar(); }, [cargar]);
@@ -271,9 +293,11 @@ export function HRAdminView({ onBack }: HRAdminViewProps) {
   };
 
   /** Carga el saldo de vacaciones, opcionalmente proyectado a otra fecha. */
+  const [cargandoVac, setCargandoVac] = useState(false);
   const cargarVacaciones = useCallback(async (clave = "hoy") => {
     if (!token) return;
     const esc = SIMULACIONES.find((x) => x.clave === clave);
+    setCargandoVac(true);
     try {
       const r = await hrApi.getVacationOverview(
         esc?.unidad && esc.cantidad ? { unidad: esc.unidad, cantidad: esc.cantidad } : undefined,
@@ -283,13 +307,16 @@ export function HRAdminView({ onBack }: HRAdminViewProps) {
       setVacExcluidos(r.excluded);
     } catch (e) {
       setErrorApi(e instanceof Error ? e.message : "No se pudo cargar el saldo de vacaciones");
+    } finally {
+      setCargandoVac(false);
     }
   }, [token]);
 
+  // La simulación se recarga desde el propio selector, no aquí: con `simulacion` en las
+  // dependencias cada cambio del selector disparaba el GET dos veces.
   useEffect(() => {
-    // La simulación se recarga desde el propio selector, no aquí, para no pedir dos veces.
     if (activeTab === "vacations") void cargarVacaciones(simulacion);
-  }, [activeTab, cargarVacaciones, simulacion]);
+  }, [activeTab, cargarVacaciones]);
 
   const vacacionesFiltradas = vacaciones.filter((v) => {
     const q = buscarVac.trim().toLowerCase();
@@ -330,21 +357,17 @@ export function HRAdminView({ onBack }: HRAdminViewProps) {
     );
 
   // ─── Area detail modal ────────────────────────────────────────────────────────
-  /**
-   * Trae las excepciones de un área. Se copian TODOS los campos del DTO: el mapeo
-   * campo por campo que había antes se olvidaba de `employeeId`, `employeeName` y
-   * `weekdays`, así que una excepción de una sola persona volvía de la base bien y
-   * se pintaba como "Toda el área", y una regla semanal aparecía sin días.
-   */
+  /** Trae las excepciones de un área y las funde en la lista global. */
   const cargarExcepciones = useCallback(async (area: string) => {
     if (!token) return;
     try {
       const filas = await hrApi.getScheduleExceptions(area, token);
-      setSchedExceptions(filas.map((f) => ({
-        ...f,
-        createdAt: f.createdAt ?? "",
-        createdBy: f.createdBy ?? undefined,
-      })));
+      // El estado guarda las de TODAS las áreas (se cargan en `cargar()` para la columna
+      // "Excepciones"); aquí solo se reemplaza el tramo de esta área, sin pisar el resto.
+      setSchedExceptions((prev) => [
+        ...prev.filter((e) => e.area !== area),
+        ...filas.map(mapExcepcion),
+      ]);
     } catch (e) {
       setErrorApi(e instanceof Error ? e.message : "No se pudieron cargar las excepciones");
     }
@@ -355,14 +378,13 @@ export function HRAdminView({ onBack }: HRAdminViewProps) {
     setFocusedDate(null);
     setExceptionFormOpen(false);
     setCalendarMonth(new Date());
-    // Las excepciones se piden por área, no todas de golpe: es como las expone el API.
+    // Se refresca el área al abrir por si cambió desde la carga inicial.
     await cargarExcepciones(s.area);
   };
 
   /**
-   * Refresca la lista del área abierta. `cargar()` no incluye las excepciones —trae
-   * horarios, festivos, políticas y empleados—, así que sin esto la lista del modal
-   * quedaba con lo que se cargó al abrirlo y no reflejaba lo recién guardado.
+   * Refresca la lista del área abierta tras guardar o borrar. `cargar()` también las trae
+   * todas, pero esto es más barato y mantiene el modal al día de inmediato.
    */
   const recargarExcepciones = () => {
     if (detailArea) void cargarExcepciones(detailArea.area);
@@ -553,7 +575,7 @@ export function HRAdminView({ onBack }: HRAdminViewProps) {
               { key: "holidays",   label: "Días Festivos / Libres",    icon: CalendarOff },
               { key: "exceptions", label: "Excepciones Pago de Horas", icon: DollarSign  },
               { key: "timebank",   label: "Horas Fuera de Jornada",    icon: Timer       },
-              { key: "vacations",  label: "Días de Vacaciones",        icon: Plane       },
+              { key: "vacations",  label: cargandoVac ? "Días de Vacaciones (cargando…)" : "Días de Vacaciones", icon: Plane },
             ] as { key: Tab; label: string; icon: React.ElementType }[]
           ).map(({ key, label, icon: Icon }) => (
             <button
@@ -622,7 +644,7 @@ export function HRAdminView({ onBack }: HRAdminViewProps) {
                   />
                 </div>
                 <span className="text-xs text-gray-500">
-                  {vacacionesFiltradas.length} de {vacaciones.length} empleados
+                  {cargandoVac ? "Cargando…" : `${vacacionesFiltradas.length} de ${vacaciones.length} empleados`}
                 </span>
               </div>
 
@@ -700,26 +722,43 @@ export function HRAdminView({ onBack }: HRAdminViewProps) {
                     Hacé clic en cada uno para cargarlos.
                   </p>
                   <div className="flex flex-wrap gap-2">
-                    {vacExcluidos.map((e) => (
-                      <button
-                        key={e.employeeId}
-                        type="button"
-                        // Se corrigen desde aquí porque es donde se detectan. La otra
-                        // pantalla que pide estos datos exige ADMIN:USERS.
-                        onClick={() => abrirDatosVacaciones({
-                          employeeId: e.employeeId, name: e.name, area: e.area,
-                          hireDate: e.hireDate || "", tipo: null, tipoId: null,
-                          serviceYear: 1, annualDays: 0, daysFromPriorYears: 0,
-                          accruedThisYear: 0, monthsThisYear: 0, extraDays: 0,
-                          daysTaken: 0, adjustment: 0, balance: 0,
-                        })}
-                        className="inline-flex items-center gap-1 bg-white border border-amber-200 text-amber-800 text-xs px-2 py-0.5 rounded hover:bg-amber-100 hover:border-amber-300 transition-colors"
-                      >
-                        {e.name}
-                        <span className="text-amber-500">· {e.motivo}</span>
-                        <Edit2 className="h-3 w-3" />
-                      </button>
-                    ))}
+                    {vacExcluidos.map((e) => {
+                      // "No devenga…" = su tipo de usuario no acumula vacaciones por diseño.
+                      // No le falta ningún dato, así que editar no arregla nada: se lista sin botón.
+                      const noDevenga = e.motivo.startsWith("No devenga");
+                      if (noDevenga) {
+                        return (
+                          <span
+                            key={e.employeeId}
+                            className="inline-flex items-center gap-1 bg-white border border-amber-200 text-amber-800 text-xs px-2 py-0.5 rounded opacity-80"
+                          >
+                            {e.name}
+                            <span className="text-amber-500">· {e.motivo}</span>
+                          </span>
+                        );
+                      }
+                      return (
+                        <button
+                          key={e.employeeId}
+                          type="button"
+                          // Se corrigen desde aquí porque es donde se detectan. La otra
+                          // pantalla que pide estos datos exige ADMIN:USERS.
+                          onClick={() => abrirDatosVacaciones({
+                            employeeId: e.employeeId, name: e.name, area: e.area,
+                            // Con el tipo que ya tiene cargado, el diálogo no obliga a volver a elegirlo.
+                            hireDate: e.hireDate || "", tipo: null, tipoId: e.tipoId ?? null,
+                            serviceYear: 1, annualDays: 0, daysFromPriorYears: 0,
+                            accruedThisYear: 0, monthsThisYear: 0, extraDays: 0,
+                            daysTaken: 0, adjustment: 0, balance: 0,
+                          })}
+                          className="inline-flex items-center gap-1 bg-white border border-amber-200 text-amber-800 text-xs px-2 py-0.5 rounded hover:bg-amber-100 hover:border-amber-300 transition-colors"
+                        >
+                          {e.name}
+                          <span className="text-amber-500">· {e.motivo}</span>
+                          <Edit2 className="h-3 w-3" />
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -1051,7 +1090,9 @@ export function HRAdminView({ onBack }: HRAdminViewProps) {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {holidays.sort((a, b) => a.date.localeCompare(b.date)).map((h) => (
+                  {/* Copia antes de ordenar: `sort` muta el estado. Más recientes arriba,
+                      porque ahora se traen todos los años y no solo el actual. */}
+                  {[...holidays].sort((a, b) => b.date.localeCompare(a.date)).map((h) => (
                     <TableRow key={h.id}>
                       <TableCell className="font-mono">{h.date}</TableCell>
                       <TableCell className="font-medium">{h.name}</TableCell>

@@ -32,7 +32,12 @@ async function mensajeError(res: Response, porDefecto: string): Promise<string> 
 async function pedir<T>(ruta: string, token: string | undefined, init: RequestInit, falla: string): Promise<T> {
   const res = await fetch(`${BASE}${ruta}`, { ...init, headers: getHeaders(token) });
   if (!res.ok) throw new Error(await mensajeError(res, falla));
-  return res.json() as Promise<T>;
+  // Un 204 o un cuerpo vacío (algunos DELETE) no se pueden parsear: `res.json()` reventaba
+  // después de que el borrado ya había ocurrido y la pantalla mostraba un error falso.
+  if (res.status === 204) return undefined as T;
+  const texto = await res.text();
+  if (!texto.trim()) return undefined as T;
+  return JSON.parse(texto) as T;
 }
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
@@ -166,6 +171,8 @@ export interface VacacionesExcluidoDTO {
   name: string;
   area: string;
   hireDate: string | null;
+  /** Tipo ya cargado, si lo tiene: así el diálogo no obliga a volver a elegirlo. */
+  tipoId: number | null;
   motivo: string;
 }
 
@@ -268,8 +275,10 @@ export const deleteScheduleGroup = (id: number, token?: string) =>
 
 // ─── Excepciones de horario ───────────────────────────────────────────────────
 
-export const getScheduleExceptions = (area: string, token?: string) =>
-  pedir<ScheduleExceptionDTO[]>(`/schedule-exceptions?area=${encodeURIComponent(area)}`, token,
+/** Sin `area` trae las de todas las áreas. */
+export const getScheduleExceptions = (area?: string, token?: string) =>
+  pedir<ScheduleExceptionDTO[]>(
+    `/schedule-exceptions${area ? `?area=${encodeURIComponent(area)}` : ""}`, token,
     { method: "GET" }, "No se pudieron cargar las excepciones");
 
 export const createScheduleException = (

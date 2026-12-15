@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
 import type { AttendanceDataInterface } from "../_types/dashboard.types";
+import { API_URL } from "../_lib/api-url";
 
 interface AttendanceHookData {
   attendanceData: AttendanceDataInterface[];
@@ -19,16 +20,25 @@ export function useAttendanceData(
   dateFrom?: string,
   dateTo?: string,
 ) {
-  const { data: session } = useSession();
+  const { data: session, status: sessionStatus } = useSession();
+  const token = session?.user?.accessToken;
   const [data, setData] = useState<AttendanceHookData | null>(null);
-  const [loading, setLoading] = useState(false);
+  // Arranca en true: si no, la vista pinta "0 empleados" antes de tener datos.
+  const [loading, setLoading] = useState(enabled);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!enabled || !session?.user?.accessToken) return;
+    if (!enabled) { setLoading(false); return; }
+    if (sessionStatus === "loading") { setLoading(true); return; }
+    if (!token) {
+      // Sesión resuelta pero sin token: no hay nada que pedir, se avisa.
+      setError(sessionStatus === "authenticated" ? "Sesión sin token de acceso" : "No hay sesión activa");
+      setLoading(false);
+      return;
+    }
+    const controller = new AbortController();
     setLoading(true);
     setError(null);
-    const token = session.user.accessToken;
     const headers = { "Content-Type": "application/json", Authorization: `Bearer ${token}` };
 
     const params = new URLSearchParams();
@@ -38,14 +48,19 @@ export function useAttendanceData(
     params.set("lite", "true"); // skip byUser — profiles loaded on-demand
     const qs = `?${params}`;
 
-    fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/attendance/attendance-history${qs}`, { headers })
+    fetch(`${API_URL}/api/attendance/attendance-history${qs}`, { headers, signal: controller.signal })
       .then((r) => { if (!r.ok) throw new Error(r.statusText); return r.json(); })
       .then((historyData) => {
         setData({ attendanceData: historyData.attendanceData });
+        setLoading(false);
       })
-      .catch((e) => setError(e.message))
-      .finally(() => setLoading(false));
-  }, [enabled, session?.user?.accessToken, area, dateFrom, dateTo]);
+      .catch((e) => {
+        if (e?.name === "AbortError") return; // petición cancelada: la reemplaza otra
+        setError(e.message);
+        setLoading(false);
+      });
+    return () => controller.abort();
+  }, [enabled, sessionStatus, token, area, dateFrom, dateTo]);
 
   return { data, loading, error };
 }

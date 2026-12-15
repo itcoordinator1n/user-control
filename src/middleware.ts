@@ -22,6 +22,9 @@ const rules: Rule[] = [
   // Jefe / Aplicaciones
   { pattern: /^\/page\/applications(?:\/.*)?$/, anyOf: ["RRHH:APPLICATIONS_MANAGE", "BOSS:APPLICATIONS"] },
 
+  // Tickets — portal del usuario (misma lista que routePermission del sidebar)
+  { pattern: /^\/page\/tickets(?:\/.*)?$/, anyOf: ["TICKET:READ", "TICKET:CREATE", "TICKET:TECH", "TICKET:MGMT", "TICKET:ADMIN"] },
+
   // Tickets — técnico
   { pattern: /^\/page\/tech(?:\/.*)?$/, anyOf: ["TICKET:RESPOND", "TICKET:ADMIN", "TICKET:TECH"] },
 
@@ -49,6 +52,8 @@ const rules: Rule[] = [
   { pattern: /^\/page\/comparisonByDates(?:\/.*)?$/, anyOf: ["COMPARISON:VIEW", "COMPARISON:MANAGE"] },
   { pattern: /^\/page\/comparisonTable(?:\/.*)?$/,   anyOf: ["COMPARISON:VIEW", "COMPARISON:MANAGE"] },
   { pattern: /^\/page\/comparison(?:\/.*)?$/,        anyOf: ["COMPARISON:VIEW", "COMPARISON:MANAGE"] },
+  { pattern: /^\/page\/comparisonDashboard(?:\/.*)?$/, anyOf: ["COMPARISON:VIEW", "COMPARISON:MANAGE"] },
+  { pattern: /^\/page\/price-comparison(?:\/.*)?$/,  anyOf: ["COMPARISON:VIEW", "COMPARISON:MANAGE"] },
   // `products` es el CRUD de las listas de comparacion. El sidebar lo declara con
   // PRODUCT:READ / PRODUCT:CREATE, pero esos permisos NO EXISTEN en la tabla `permiso`:
   // usarlos aqui dejaria la pagina inaccesible para todos. Se exige COMPARISON:MANAGE,
@@ -78,6 +83,8 @@ export async function middleware(req: NextRequest) {
     '/page/comparisonByDates',
     '/page/comparisonTable',
     '/page/comparison',
+    '/page/comparisonDashboard',
+    '/page/price-comparison',
     '/page/products',
   ];
 
@@ -131,8 +138,6 @@ export async function middleware(req: NextRequest) {
     return { authorized: true };
   };
 
-  console.log("🔹 Middleware ejecutado:", pathname);
-
   // Ruta pública con usuario autenticado → redirigir
   if (token && isPublic(pathname)) {
     return NextResponse.redirect(new URL('/page/profile', req.url));
@@ -149,7 +154,6 @@ export async function middleware(req: NextRequest) {
     const { authorized, reason } = isAuthorized(token, rule);
 
     if (!authorized) {
-      console.log(`❌ Acceso denegado: ${reason} en ${pathname}`);
       // Si falta la plataforma, redirigir a una página específica o forbiden
       const target = reason === 'platform_missing' ? '/page/forbiden' : '/page/forbiden';
       return NextResponse.redirect(new URL(target, req.url));
@@ -160,5 +164,8 @@ export async function middleware(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/', '/login', '/page/:path*'],
+  // `/login` no existe como ruta (el login vive en /page/login). `/restablecer`
+  // se deja fuera a propósito: es pública por enlace de un solo uso y meterla en
+  // el matcher la redirigiría al perfil si hubiera una sesión abierta.
+  matcher: ['/', '/page/:path*'],
 };

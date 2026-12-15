@@ -1,8 +1,9 @@
 "use client";
 
 import type React from "react";
-import { useEffect, useMemo, useState } from "react";
-import { useSession } from "next-auth/react";
+import { useMemo, useState } from "react";
+import { signOut, useSession } from "next-auth/react";
+import { usePathname } from "next/navigation";
 import {
   BarChart3,
   ChevronDown,
@@ -24,6 +25,7 @@ import {
   SidebarGroupContent,
   SidebarHeader,
   SidebarMenu,
+  SidebarMenuButton,
   SidebarMenuItem,
   SidebarMenuSub,
   SidebarMenuSubButton,
@@ -148,9 +150,9 @@ const sidebarNavigation: NavItem[] = [
     ],
   },
   {
+    // Sin url: se renderiza como botón que llama a signOut (ver render abajo)
     title: "Cerrar Sesión",
     icon: LogOut,
-    url: "#/logout",
     id: "logout",
   },
 ];
@@ -167,7 +169,6 @@ const routePermission: Record<string, string[]> = {
   "/page/ticket-admin":    ["TICKET:ADMIN"],
   "/page/ticket-mgmt":     ["TICKET:READ", "TICKET:ADMIN", "TICKET:MGMT"],
   "/page/tickets":         ["TICKET:READ", "TICKET:CREATE", "TICKET:TECH", "TICKET:MGMT", "TICKET:ADMIN"],
-  "/page/vacations-permits/application": ["RRHH:PERMITS_REQUEST", "RRHH:PERMITS_VIEW", "EMPLOYEE:PERMITS"],
 
   // Producción
   "/page/conciliacion":    ["CONCILIACION:READ", "EQUIPO:READ", "EQUIPO:ADMIN"],
@@ -178,12 +179,14 @@ const routePermission: Record<string, string[]> = {
   "/page/comparisonByDates":  ["COMPARISON:VIEW", "COMPARISON:MANAGE"],
   "/page/comparisonTable":    ["COMPARISON:VIEW", "COMPARISON:MANAGE"],
   "/page/comparison":         ["COMPARISON:VIEW", "COMPARISON:MANAGE"],
-  "/page/products":           ["PRODUCT:READ", "PRODUCT:CREATE"],
+  // Igual que el middleware: PRODUCT:* no existe en la tabla de permisos
+  "/page/products":           ["COMPARISON:MANAGE"],
 };
 
 export function AppSidebar() {
   const { data: session, status } = useSession();
   const { setOpenMobile } = useSidebar();
+  const pathname = usePathname() ?? "";
 
   const canAccessRoute = (url: string) => {
     const user = session?.user as any;
@@ -204,46 +207,27 @@ export function AppSidebar() {
 
     const userPlatforms = user.platforms || [];
 
-    // Debug para ayudar a ver qué está recibiendo realmente el frontend en la sesión
-    if (url.startsWith('/page/vacations-permits')) {
-      console.log("🔍 Debug Sidebar - Ruta:", url);
-      console.log("   👉 Plataforma Requerida:", platform);
-      console.log("   👉 Plataformas del Usuario:", userPlatforms);
-      console.log("   👉 Permisos del Usuario:", user.permissions);
-    }
-
     // Si la ruta exige una plataforma, el usuario DEBE tenerla asignada
-    if (platform && !userPlatforms.includes(platform)) {
-      if (url.startsWith('/page/vacations-permits')) console.log("   ❌ Bloqueado: Falta la plataforma en userPlatforms");
-      return false;
-    }
+    if (platform && !userPlatforms.includes(platform)) return false;
 
     // Coincidencia por PREFIJO mas especifico, no por URL exacta: los subitems
     // como /page/conciliacion/campana no tenian entrada propia en
     // routePermission y caian en el `return true` de abajo, dejando el modulo
-    // visible para cualquiera. Se ordena por longitud para que una clave mas
-    // especifica (/page/vacations-permits/application) gane sobre la general.
+    // visible para cualquiera. Se ordena por longitud para que la clave mas
+    // especifica gane sobre la general.
     const claveRuta = Object.keys(routePermission)
       .filter((k) => url === k || url.startsWith(k + "/"))
       .sort((a, b) => b.length - a.length)[0];
     const requiredPerms = claveRuta ? routePermission[claveRuta] : undefined;
     if (!requiredPerms || requiredPerms.length === 0) return true;
 
-    // Verificar si tiene al menos uno de los permisos requeridos (en la plataforma o global)
-    const hasPermission = requiredPerms.some(perm => {
+    // Al menos uno de los permisos requeridos (en la plataforma o global)
+    return requiredPerms.some(perm => {
       if (platform && user.platformPermissions?.[platform]?.includes(perm)) {
         return true;
       }
       return user.permissions?.includes(perm) || false;
     });
-
-    if (url.startsWith('/page/vacations-permits') && !hasPermission) {
-      console.log("   ❌ Bloqueado: Falta alguno de los permisos requeridos:", requiredPerms);
-    } else if (url.startsWith('/page/vacations-permits')) {
-      console.log("   ✅ Permitido: Acceso concedido a", url);
-    }
-
-    return hasPermission;
   };
 
   const filteredNav: NavItem[] = useMemo(() => {
@@ -262,28 +246,36 @@ export function AppSidebar() {
       });
   }, [session]);
 
-  const [expandedSections, setExpandedSections] = useState<
-    Record<string, boolean>
-  >({});
-  const [activeSubsection, setActiveSubsection] = useState<string>("");
-
-  useEffect(() => {
-    const firstSection = filteredNav.find(
-      (i) => i.subItems && i.subItems.length > 0,
-    );
-    if (firstSection?.id) {
-      setExpandedSections((prev) => ({ ...prev, [firstSection.id]: true }));
-      if (!activeSubsection && firstSection.subItems) {
-        setActiveSubsection(firstSection.subItems[0].id);
+  // Ítem activo derivado de la URL: coincidencia exacta o por prefijo (`url/`),
+  // quedándose con la más larga para que /page/dashboard/attendance marque
+  // "Dashboard" y /page/conciliacion/campana marque "Campaña" y no "Resumen".
+  const activeSubsection = useMemo(() => {
+    let best: SubItem | undefined;
+    for (const item of filteredNav) {
+      for (const sub of item.subItems ?? []) {
+        const match = pathname === sub.url || pathname.startsWith(sub.url + "/");
+        if (match && (!best || sub.url.length > best.url.length)) best = sub;
       }
     }
-  }, [filteredNav]);
+    return best?.id ?? "";
+  }, [filteredNav, pathname]);
+
+  const activeSectionId = useMemo(
+    () => filteredNav.find((i) => i.subItems?.some((s) => s.id === activeSubsection))?.id,
+    [filteredNav, activeSubsection],
+  );
+
+  // Acordeón (un solo grupo abierto, como antes). `undefined` = el usuario no ha
+  // tocado nada y se abre el grupo de la ruta actual; `null` = lo cerró a mano.
+  const [manualSection, setManualSection] = useState<string | null | undefined>(undefined);
+  const openSectionId = manualSection === undefined ? activeSectionId : manualSection;
 
   const toggleSection = (sectionId: string) =>
-    setExpandedSections((prev) => ({ [sectionId]: !prev[sectionId] }));
+    setManualSection(openSectionId === sectionId ? null : sectionId);
 
-  const handleSubsectionClick = (subsectionId: string) => {
-    setActiveSubsection(subsectionId);
+  const handleSubsectionClick = () => {
+    // Al navegar se vuelve al modo automático para que quede abierto el grupo destino
+    setManualSection(undefined);
     setOpenMobile(false);
   };
 
@@ -310,7 +302,7 @@ export function AppSidebar() {
           className="h-10 w-10 rounded-full bg-background text-primary hover:bg-muted"
           asChild
         >
-          <a href="/page/profile" onClick={() => setOpenMobile(false)}>
+          <Link href="/page/profile" onClick={() => setOpenMobile(false)}>
             <Avatar className="h-8 w-8">
               <AvatarImage
                 src={user.avatar}
@@ -321,7 +313,7 @@ export function AppSidebar() {
               </AvatarFallback>
             </Avatar>
             <span className="sr-only">Profile</span>
-          </a>
+          </Link>
         </Button>
       </SidebarHeader>
 
@@ -348,7 +340,7 @@ export function AppSidebar() {
                           </div>
                           <ChevronDown
                             className={`h-4 w-4 transition-transform duration-200 ${
-                              expandedSections[item.id]
+                              openSectionId === item.id
                                 ? "rotate-0"
                                 : "-rotate-90"
                             }`}
@@ -357,7 +349,7 @@ export function AppSidebar() {
 
                         <div
                           className={`overflow-hidden transition-all duration-300 ease-in-out ${
-                            expandedSections[item.id]
+                            openSectionId === item.id
                               ? "max-h-96 opacity-100"
                               : "max-h-0 opacity-0"
                           }`}
@@ -367,17 +359,16 @@ export function AppSidebar() {
                               <SidebarMenuSubItem key={subItem.id}>
                                 <SidebarMenuSubButton
                                   asChild
+                                  isActive={activeSubsection === subItem.id}
                                   className={`text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground transition-all duration-200 ${
                                     activeSubsection === subItem.id
-                                      ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+                                      ? "font-medium"
                                       : ""
                                   }`}
                                 >
                                   <Link
                                     href={subItem.url}
-                                    onClick={() =>
-                                      handleSubsectionClick(subItem.id)
-                                    }
+                                    onClick={handleSubsectionClick}
                                   >
                                     {subItem.title}
                                   </Link>
@@ -387,6 +378,17 @@ export function AppSidebar() {
                           </SidebarMenuSub>
                         </div>
                       </div>
+                    ) : item.id === "logout" ? (
+                      <SidebarMenuButton
+                        onClick={() => {
+                          setOpenMobile(false);
+                          signOut({ callbackUrl: "/page/login" });
+                        }}
+                        className="flex items-center gap-2 rounded-md p-2 text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground transition-all duration-200"
+                      >
+                        <item.icon className="h-4 w-4" />
+                        <span>{item.title}</span>
+                      </SidebarMenuButton>
                     ) : (
                       <Link
                         href={item.url as string}

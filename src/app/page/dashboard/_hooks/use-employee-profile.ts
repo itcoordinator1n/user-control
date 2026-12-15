@@ -3,6 +3,7 @@
 import { useRef, useState, useCallback } from "react";
 import { useSession } from "next-auth/react";
 import type { EmployeeProfile } from "../_types/dashboard.types";
+import { API_URL } from "../_lib/api-url";
 
 export interface ProfileParams {
   key: string;
@@ -58,7 +59,11 @@ export function useEmployeeProfile() {
       const ck = cacheKey(params);
       if (cache.current.has(ck)) return cache.current.get(ck)!;
 
-      if (!session?.user?.accessToken) return null;
+      if (!session?.user?.accessToken) {
+        // Antes devolvía null en silencio y el click "no hacía nada".
+        setError("Sesión sin token de acceso");
+        return null;
+      }
       setLoading(true);
       setError(null);
 
@@ -73,7 +78,7 @@ export function useEmployeeProfile() {
         if (dayOfWeek) qp.set("dayOfWeek", dayOfWeek);
 
         const res = await fetch(
-          `${process.env.NEXT_PUBLIC_API_URL}/api/attendance/employee-profile?${qp}`,
+          `${API_URL}/api/attendance/employee-profile?${qp}`,
           {
             headers: {
               "Content-Type": "application/json",

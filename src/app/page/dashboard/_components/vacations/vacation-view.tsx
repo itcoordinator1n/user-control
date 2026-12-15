@@ -1,15 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useVacationData } from "../../_hooks/use-vacations";
 import { DashboardSkeleton } from "../shared/dashboard-skeleton";
 import { AreaFilter } from "../shared/area-filter";
-import { PeriodFilter } from "../shared/period-filter";
+import { normalizeStatus } from "../../_lib/status";
+import { useToast } from "@/hooks/useToast";
 import { saveAs } from "file-saver";
 import {
   ArrowLeft,
   Building2,
-  Calendar,
   Download,
   Search,
   TrendingDown,
@@ -79,8 +79,13 @@ export function VacationView({ onBack, allowedArea }: VacationViewProps) {
   const vacationData = hookData?.vacationData ?? [];
   const employeeVacationProfiles = hookData?.employeeVacationProfiles ?? {};
   const [selectedArea, setSelectedArea] = useState(allowedArea ?? "Todas");
-  const [selectedPeriod, setSelectedPeriod] = useState("Este Mes");
   const [searchTerm, setSearchTerm] = useState("");
+  const { toast } = useToast();
+  // Áreas reales de la respuesta, no la lista fija del filtro.
+  const availableAreas = useMemo(
+    () => Array.from(new Set(vacationData.map((a) => a.area))),
+    [vacationData],
+  );
   const [showFilters, setShowFilters] = useState(true);
   const [showAreaCards, setShowAreaCards] = useState(true);
   const [selectedVacationEmployee, setSelectedVacationEmployee] = useState<EmployeeVacationProfile | null>(null);
@@ -158,32 +163,40 @@ export function VacationView({ onBack, allowedArea }: VacationViewProps) {
     saveAs(blob, "vacation_reports_table.xlsx");
   };
 
-  const handleVacationEmployeeClick = (employeeName: string) => {
-    const key = employeeName.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, "-");
-    const profile = employeeVacationProfiles[key];
-    if (profile) {
-      setSelectedVacationEmployee(profile);
-      setShowVacationEmployeeModal(true);
-      setCurrentVacationPage(1);
-      setVacationRecordsFilter("all");
+  /** Slug local, lo m\u00e1s parecido posible al que genera el backend para `profiles`. */
+  const slugify = (name: string) =>
+    name
+      .trim()
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[,/\\]/g, "")
+      .replace(/\s+/g, "-");
+
+  const handleVacationEmployeeClick = (employee: { name: string; key?: string }) => {
+    // Se prefiere la clave que manda el backend; el slug local es solo respaldo.
+    const key = employee.key || slugify(employee.name);
+    const profile = employeeVacationProfiles[key] ?? employeeVacationProfiles[slugify(employee.name)];
+    if (!profile) {
+      toast.error(`No se encontr\u00f3 el perfil de vacaciones de ${employee.name}.`);
+      return;
     }
+    setSelectedVacationEmployee(profile);
+    setShowVacationEmployeeModal(true);
+    setCurrentVacationPage(1);
+    setVacationRecordsFilter("all");
   };
 
   const getFilteredVacationRecords = () => {
     if (!selectedVacationEmployee) return [];
     let filtered = selectedVacationEmployee.requests;
     if (vacationRecordsFilter !== "all") {
-      filtered = filtered.filter((r) => {
-        // Soporta tanto los valores viejos (en) como los nuevos (es)
-        const s = r.status?.toLowerCase();
-        const f = vacationRecordsFilter.toLowerCase();
-        if (f === "aprobada") return s === "aprobada" || s === "approved";
-        if (f === "pendiente") return s === "pendiente" || s === "pending";
-        if (f === "rechazada") return s === "rechazada" || s === "rejected";
-        return s === f;
-      });
+      // El filtro guarda el valor en espa\u00f1ol; se comparan ambos normalizados
+      const f = normalizeStatus(vacationRecordsFilter);
+      filtered = filtered.filter((r) => normalizeStatus(r.status) === f);
     }
-    return filtered.sort((a, b) => new Date(b.requestDate).getTime() - new Date(a.requestDate).getTime());
+    // Copia antes de ordenar: `.sort()` directo mutaba el perfil en estado.
+    return [...filtered].sort((a, b) => new Date(b.requestDate).getTime() - new Date(a.requestDate).getTime());
   };
 
   const getPaginatedVacationRecords = () => {
@@ -197,14 +210,14 @@ export function VacationView({ onBack, allowedArea }: VacationViewProps) {
     if (!selectedVacationEmployee) return 0;
     if (filterType === "all") return selectedVacationEmployee.requests.length;
     
-    return selectedVacationEmployee.requests.filter((r) => {
-      const s = r.status?.toLowerCase();
-      const f = filterType.toLowerCase();
-      if (f === "aprobada") return s === "aprobada" || s === "approved";
-      if (f === "pendiente") return s === "pendiente" || s === "pending";
-      if (f === "rechazada") return s === "rechazada" || s === "rejected";
-      return s === f;
-    }).length;
+    const f = normalizeStatus(filterType);
+    return selectedVacationEmployee.requests.filter((r) => normalizeStatus(r.status) === f).length;
+  };
+
+  /** Número con decimales fijos, o "—" si el backend mandó algo no numérico. */
+  const fmtNum = (v: unknown, digits = 2) => {
+    const n = Number(v);
+    return Number.isNaN(n) ? "—" : n.toFixed(digits);
   };
 
   /**
@@ -224,27 +237,24 @@ export function VacationView({ onBack, allowedArea }: VacationViewProps) {
   };
 
   const getVacationStatusColor = (status: string) => {
-    const s = status?.toLowerCase();
-    if (s === "approved" || s === "aprobada") return "text-green-600";
-    if (s === "rejected" || s === "rechazada") return "text-red-600";
-    if (s === "pending" || s === "pendiente") return "text-yellow-600";
-    return "text-gray-600";
+    const s = normalizeStatus(status);
+    if (s === "approved") return "text-green-600";
+    if (s === "rejected") return "text-red-600";
+    return "text-yellow-600";
   };
 
   const getVacationStatusText = (status: string) => {
-    const s = status?.toLowerCase();
-    if (s === "approved" || s === "aprobada") return "Aprobada";
-    if (s === "rejected" || s === "rechazada") return "Rechazada";
-    if (s === "pending" || s === "pendiente") return "Pendiente";
-    return status || "N/A";
+    const s = normalizeStatus(status);
+    if (s === "approved") return "Aprobada";
+    if (s === "rejected") return "Rechazada";
+    return "Pendiente";
   };
 
   const getVacationStatusIcon = (status: string) => {
-    const s = status?.toLowerCase();
-    if (s === "approved" || s === "aprobada") return <CheckCircle className="h-4 w-4 text-green-600" />;
-    if (s === "rejected" || s === "rechazada") return <XCircle className="h-4 w-4 text-red-600" />;
-    if (s === "pending" || s === "pendiente") return <Clock className="h-4 w-4 text-yellow-600" />;
-    return <AlertCircle className="h-4 w-4 text-gray-600" />;
+    const s = normalizeStatus(status);
+    if (s === "approved") return <CheckCircle className="h-4 w-4 text-green-600" />;
+    if (s === "rejected") return <XCircle className="h-4 w-4 text-red-600" />;
+    return <Clock className="h-4 w-4 text-yellow-600" />;
   };
 
   const getFilteredEmployees = () =>
@@ -339,8 +349,11 @@ export function VacationView({ onBack, allowedArea }: VacationViewProps) {
       {/* Filters */}
       {showFilters && (
         <div className="flex items-center gap-4 mb-6 p-4 bg-white rounded-lg border shadow-sm transition-all duration-300 ease-in-out">
-          <AreaFilter value={selectedArea} onChange={setSelectedArea} />
-          <PeriodFilter value={selectedPeriod} onChange={setSelectedPeriod} />
+          <AreaFilter
+            value={selectedArea}
+            onChange={(v) => { setSelectedArea(v); setCurrentEmployeePage(1); }}
+            areas={availableAreas}
+          />
 
           <div className="relative flex-1 max-w-md">
             <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" />
@@ -362,10 +375,6 @@ export function VacationView({ onBack, allowedArea }: VacationViewProps) {
               <span className="flex items-center gap-1">
                 <Building2 className="h-4 w-4" />
                 <strong>Área:</strong> {selectedArea}
-              </span>
-              <span className="flex items-center gap-1">
-                <Calendar className="h-4 w-4" />
-                <strong>Período:</strong> {selectedPeriod}
               </span>
               {searchTerm && (
                 <span className="flex items-center gap-1">
@@ -555,36 +564,36 @@ export function VacationView({ onBack, allowedArea }: VacationViewProps) {
                     <div className="grid grid-cols-2 gap-2 text-xs">
                       <div className="text-center p-2 bg-blue-50 rounded">
                         <div className="font-semibold text-blue-800">
-                          {typeof area.averageDaysPerEmployee === 'number'
-                            ? area.averageDaysPerEmployee.toFixed(2)
-                            : area.averageDaysPerEmployee}
+                          {fmtNum(area.averageDaysPerEmployee)}
                         </div>
                         <div className="text-blue-600">Promedio</div>
                       </div>
                       <div className="text-center p-2 bg-orange-50 rounded">
                         <div className="font-semibold text-orange-800">
-                          {typeof area.accumulatedDays === 'number'
-                            ? area.accumulatedDays.toFixed(2)
-                            : area.accumulatedDays}
+                          {fmtNum(area.accumulatedDays)}
                         </div>
                         <div className="text-orange-600">Acumulados</div>
                       </div>
                     </div>
 
                     <div className="flex items-center justify-between pt-2 border-t">
-                      <Badge
-                        variant={
-                          area.trend >= 0 ? "default" : "destructive"
+                      {(() => {
+                        // La tendencia puede venir como string o vacía; sin número no se inventa flecha.
+                        const trend = Number(area.trend);
+                        if (Number.isNaN(trend)) {
+                          return <Badge variant="outline" className="text-xs">—</Badge>;
                         }
-                        className="text-xs"
-                      >
-                        {area.trend >= 0 ? (
-                          <TrendingUp className="h-3 w-3 mr-1" />
-                        ) : (
-                          <TrendingDown className="h-3 w-3 mr-1" />
-                        )}
-                        {Math.abs(area.trend)}%
-                      </Badge>
+                        return (
+                          <Badge variant={trend >= 0 ? "default" : "destructive"} className="text-xs">
+                            {trend >= 0 ? (
+                              <TrendingUp className="h-3 w-3 mr-1" />
+                            ) : (
+                              <TrendingDown className="h-3 w-3 mr-1" />
+                            )}
+                            {Math.abs(trend)}%
+                          </Badge>
+                        );
+                      })()}
                       <span className="text-xs text-gray-500">
                         {area.totalEmployees} empleados
                       </span>
@@ -769,9 +778,7 @@ export function VacationView({ onBack, allowedArea }: VacationViewProps) {
                   <div
                     key={`${employee.area}-${employee.name}-${index}`}
                     className="flex items-center justify-between p-4 bg-gray-50 rounded-lg hover:bg-blue-50 hover:border-blue-200 border border-transparent transition-all duration-200 cursor-pointer"
-                    onClick={() =>
-                      handleVacationEmployeeClick(employee.name)
-                    }
+                    onClick={() => handleVacationEmployeeClick(employee)}
                   >
                     <div className="flex items-center gap-3">
                       <div className="w-10 h-10 bg-blue-100 rounded-full flex items-center justify-center">

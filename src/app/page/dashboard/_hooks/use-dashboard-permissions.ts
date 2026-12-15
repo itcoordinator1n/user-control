@@ -29,9 +29,15 @@ export function useDashboardPermissions() {
   const tieneAlcanceArea = hasPerm(user, 'permisos', 'dashboard:area:view');
 
   // Quien además tiene un permiso de alcance amplio no queda limitado por lo anterior.
+  // Fuente: regla /page/dashboard del middleware, que deja entrar con
+  // METRICS:GENERAL, RRHH:ADMIN, RRHH:DASHBOARD, dashboard:all:view,
+  // dashboard:team:view, dashboard:team:tree:view y dashboard:area:view.
+  // Antes RRHH:DASHBOARD y dashboard:all:view pasaban la puerta pero no habilitaban
+  // ninguna vista aquí; ambos deben habilitar al menos Asistencia.
   const tieneAlcanceAmplio =
     hasPerm(user, 'permisos', 'RRHH:ADMIN') ||
     hasPerm(user, 'permisos', 'METRICS:GENERAL') ||
+    hasPerm(user, 'permisos', 'RRHH:DASHBOARD') ||
     hasPerm(user, 'permisos', 'dashboard:all:view');
 
   // Verificación simplificada usando el nuevo helper hasPerm para la plataforma 'permisos'
@@ -51,7 +57,12 @@ export function useDashboardPermissions() {
     // Verificación por vista específica
     switch (view) {
       case "attendance":
-        return hasPerm(user, 'permisos', 'METRICS:ATTENDANCE') || hasPerm(user, 'permisos', 'METRICS:GENERAL');
+        return (
+          hasPerm(user, 'permisos', 'METRICS:ATTENDANCE') ||
+          hasPerm(user, 'permisos', 'METRICS:GENERAL') ||
+          hasPerm(user, 'permisos', 'RRHH:DASHBOARD') ||
+          hasPerm(user, 'permisos', 'dashboard:all:view')
+        );
       // (el caso del jefe por jerarquía se resolvió antes del switch)
       case "vacations":
         return hasPerm(user, 'permisos', 'RRHH:PERMITS_VIEW') || hasPerm(user, 'permisos', 'METRICS:VACATIONS');
@@ -69,9 +80,11 @@ export function useDashboardPermissions() {
   // abarcar varias (Javier Fernández tiene gente en Planta, Logística y Mantenimiento).
   // Forzarle el filtro de su propia área le escondería a los suyos de las otras dos.
   // Quien tiene dashboard:area:view sí sigue restringido: su alcance ES un área.
+  // dashboard:all:view es alcance global por definición: tampoco se restringe.
   const isAreaRestricted =
     !hasPerm(user, 'permisos', 'RRHH:ADMIN') &&
     !hasPerm(user, 'permisos', 'METRICS:GENERAL') &&
+    !hasPerm(user, 'permisos', 'dashboard:all:view') &&
     !tieneAlcanceEquipo;
 
   // Área normalizada para comparar

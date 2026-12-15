@@ -2,6 +2,7 @@
 
 import { useState, useMemo } from "react";
 import { useSession } from "next-auth/react";
+import { useToast } from "@/hooks/useToast";
 import { useAttendanceData } from "../../_hooks/use-attendance";
 import { useEmployeeProfile } from "../../_hooks/use-employee-profile";
 import { DashboardSkeleton } from "../shared/dashboard-skeleton";
@@ -244,7 +245,18 @@ export function AttendanceView({ onBack, allowedArea, onNavigateToPermission }: 
   const attendanceData = (hookData && hookData.attendanceData) ? hookData.attendanceData : [];
 
   // ── On-demand profiles ────────────────────────────────────────────────────
-  const { fetchProfile, loading: profileLoading, isCached } = useEmployeeProfile();
+  const { fetchProfile, loading: profileLoading, error: profileError, isCached } = useEmployeeProfile();
+  const { toast } = useToast();
+
+  /**
+   * `fetchProfile` devuelve null cuando falla y deja el motivo en `error`. Antes el clic
+   * sobre un empleado no hacía nada visible y parecía que el botón estaba roto.
+   * `profileError` todavía es el del render anterior, así que si aún no llegó se avisa
+   * de forma genérica.
+   */
+  const avisarPerfilFallido = () => {
+    toast.error(profileError || "No se pudo cargar el perfil del empleado.");
+  };
 
   // ── Dynamic areas ─────────────────────────────────────────────────────────
   const availableAreas = useMemo(() => Array.from(new Set(attendanceData.map((a) => a.area))), [attendanceData]);
@@ -462,8 +474,9 @@ export function AttendanceView({ onBack, allowedArea, onNavigateToPermission }: 
     setModalFilters(DEFAULT_MODAL_FILTERS);
     setModalDateFrom(initFrom);
     setModalDateTo(initTo);
-        const profile = await fetchProfile(buildParams(key, 1, recordsPerPage, DEFAULT_MODAL_FILTERS, initFrom, initTo));
+    const profile = await fetchProfile(buildParams(key, 1, recordsPerPage, DEFAULT_MODAL_FILTERS, initFrom, initTo));
     if (profile) { setSelectedEmployee(profile); setShowEmployeeModal(true); }
+    else avisarPerfilFallido();
   };
 
   // ── Shared fetch helper (uses current state + overrides) ─────────────────
@@ -471,6 +484,7 @@ export function AttendanceView({ onBack, allowedArea, onNavigateToPermission }: 
     if (!activeProfileKey) return;
     const profile = await fetchProfile(buildParams(activeProfileKey, page, limit, f, from, to));
     if (profile) setSelectedEmployee(profile);
+    else avisarPerfilFallido();
   };
 
   // ── Page change ───────────────────────────────────────────────────────────
@@ -717,10 +731,14 @@ export function AttendanceView({ onBack, allowedArea, onNavigateToPermission }: 
               </CardHeader>
               <CardContent>
                 <div className="space-y-3">
-                  <Badge variant={area.trend >= 0 ? "default" : "destructive"} className="text-xs">
-                    {area.trend >= 0 ? <TrendingUp className="h-3 w-3 mr-1" /> : <TrendingDown className="h-3 w-3 mr-1" />}
-                    {Math.abs(area.trend)}%
-                  </Badge>
+                  {/* El backend hoy manda siempre 0: un "0%" con flecha arriba parecía
+                      un dato real. Solo se pinta cuando hay tendencia que contar. */}
+                  {!!area.trend && (
+                    <Badge variant={area.trend > 0 ? "default" : "destructive"} className="text-xs">
+                      {area.trend > 0 ? <TrendingUp className="h-3 w-3 mr-1" /> : <TrendingDown className="h-3 w-3 mr-1" />}
+                      {Math.abs(area.trend)}%
+                    </Badge>
+                  )}
                   <div className="space-y-2">
                     <div className="flex justify-between text-sm">
                       <span className="text-gray-600">Asistencia</span>
@@ -1150,8 +1168,9 @@ export function AttendanceView({ onBack, allowedArea, onNavigateToPermission }: 
                 </div>
 
                 {(() => {
-                  // "Con Permiso" filtered client-side (backend JOIN pending).
-                  // Status filter is handled server-side by the backend.
+                  // El filtro "Con permiso" ya lo aplica el backend (`hasPermission=true`);
+                  // este filtro en cliente queda como red de seguridad por si alguna
+                  // respuesta trae filas sin permiso, y es inocuo si no las hay.
                   const displayRecords = modalFilters.hasPermission
                     ? selectedEmployee.records.filter(r => r.permission != null)
                     : selectedEmployee.records;

@@ -204,12 +204,15 @@ export const authOptions: NextAuthOptions = {
       }
       return session;
     },
-    async redirect({ baseUrl }) {
+    async redirect({ url, baseUrl }) {
+      // Respetar callbackUrl si es relativa o del mismo origen; si no, al perfil
+      if (url.startsWith("/")) return `${baseUrl}${url}`;
+      if (url.startsWith(baseUrl)) return url;
       return `${baseUrl}/page/profile`;
     }
   },
   pages: {
-    signIn: '/page/profile',
+    signIn: '/page/login',
     signOut: '/page/landing',
   }
 };

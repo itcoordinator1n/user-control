@@ -4,6 +4,9 @@ import { useState, useMemo } from "react"
 import { usePermissionsData } from "../../_hooks/use-permissions"
 import { AreaFilter } from "../shared/area-filter"
 import { PeriodFilter } from "../shared/period-filter"
+import { DashboardSkeleton } from "../shared/dashboard-skeleton"
+import { normalizeStatus } from "../../_lib/status"
+import type { PermissionRequestsType, PermissionsDataType } from "../../_types/dashboard.types"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -44,85 +47,19 @@ import {
 } from "lucide-react"
 
 
-type MonthlyData = {
-  month: string
-  permissions: number
-  hours: number
-}
-
-type WeeklyPattern = {
-  monday: number
-  tuesday: number
-  wednesday: number
-  thursday: number
-  friday: number
-}
-
-type Employee = {
-  name: string
-  area: string
-  totalPermissions: number
-  totalHours: number
-  averageHours: number
-  lastPermission: string
-  riskLevel: string
-  pendingPermissions: number
-  monthlyData: MonthlyData[]
-  weeklyPattern: WeeklyPattern
-  areaAverage: number
-  frequentDates: string[]
-  comparisonWithArea: number
-}
+// Empleado tal como lo manda el backend, más el área a la que pertenece.
+type Employee = PermissionsDataType["employees"][number] & { area: string }
 
 type PermissionsDashboardProps = {
   showPermissionDetail: boolean
   setShowPermissionDetail: (boolean: boolean) => void
 }
 
-type  permissionRequestsType={
-  approvedBy:string
-  area: string
-  employeeName: string
-  endDate: string
-  hours: number
-  id: number
-  reason: string
-  requestDate: string
-  startDate: string
-  status: string
-
-}
-
-type permissionsDataType = {
-  area: string,
-  averageHoursPerPermission: number
-  averagePermissionsPerEmployee: number
-  employees: [{
-    areaAverage: number
-    averageHours: number
-    comparisonWithArea: number
-    lastPermission: string
-    name: string
-    pendingPermissions: number
-    totalHours: number
-    totalPermissions: number
-    weeklyPattern: {
-      friday: string
-      monday: string
-      thursday: string
-      tuesday: string
-      wednesday: string
-    }
-  }]
-  supervisor: string
-  totalEmployees: number
-  totalHours: number
-  totalPermissions: number
-}
-
 function periodToDates(period: string): { dateFrom: string; dateTo: string } {
   const today = new Date();
-  const fmt = (d: Date) => d.toISOString().split("T")[0];
+  // Fecha local, no UTC: con toISOString() de noche se iba al día siguiente.
+  const fmt = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   switch (period) {
     case "Hoy": { const s = fmt(today); return { dateFrom: s, dateTo: s }; }
     case "Esta Semana": {
@@ -193,8 +130,8 @@ export default function PermissionsDashboard({ showPermissionDetail, setShowPerm
 
   const apiArea = selectedArea === "Todas" ? null : selectedArea;
   const { data: statistics, loading, error: fetchError } = usePermissionsData(true, apiArea, computedFrom, computedTo);
-  const permissionRequests = statistics?.permissionRequests as permissionRequestsType[] | undefined;
-  const permissionsData = statistics?.permissionsData as permissionsDataType[] | undefined;
+  const permissionRequests = statistics?.permissionRequests as PermissionRequestsType[] | undefined;
+  const permissionsData = statistics?.permissionsData as PermissionsDataType[] | undefined;
   const error = fetchError ?? "";
 
   const availableAreas = useMemo(() => {
@@ -202,9 +139,9 @@ export default function PermissionsDashboard({ showPermissionDetail, setShowPerm
     return Array.from(new Set(permissionsData.map((a) => a.area)));
   }, [permissionsData]);
 
-  const handleEmployeeClick = (employeeName: any) => {
-    const employee = permissionsData?.flatMap((area) => area.employees.map((emp :any) => ({ ...emp, area: area.area })))
-    .find((emp : any) => emp.name === employeeName)
+  const handleEmployeeClick = (employeeName: string) => {
+    const employee = permissionsData?.flatMap((area) => area.employees.map((emp): Employee => ({ ...emp, area: area.area })))
+    .find((emp) => emp.name === employeeName)
     if (employee) {
       setSelectedEmployee(employee)
       setShowEmployeeModal(true)
@@ -238,29 +175,26 @@ export default function PermissionsDashboard({ showPermissionDetail, setShowPerm
     }
   }
 
-  const getStatusIcon = (status: any) => {
-    switch (status) {
+  // El estado llega en español ("Aprobada") o inglés según el origen; se normaliza antes de comparar.
+  const getStatusIcon = (status: string) => {
+    switch (normalizeStatus(status)) {
       case "approved":
         return <CheckCircle className="h-4 w-4 text-green-600" />
-      case "pending":
-        return <Clock className="h-4 w-4 text-yellow-600" />
       case "rejected":
         return <XCircle className="h-4 w-4 text-red-600" />
       default:
-        return <Clock className="h-4 w-4 text-gray-600" />
+        return <Clock className="h-4 w-4 text-yellow-600" />
     }
   }
 
-  const getStatusColor = (status: any) => {
-    switch (status) {
+  const getStatusColor = (status: string) => {
+    switch (normalizeStatus(status)) {
       case "approved":
         return "text-green-600"
-      case "pending":
-        return "text-yellow-600"
       case "rejected":
         return "text-red-600"
       default:
-        return "text-gray-600"
+        return "text-yellow-600"
     }
   }
 
@@ -380,26 +314,24 @@ const exportToExcel = async (
 };
 
 
-  const getStatusText = (status: any) => {
-    switch (status) {
-      case "Aprobada":
+  const getStatusText = (status: string) => {
+    switch (normalizeStatus(status)) {
+      case "approved":
         return "Aprobado"
-      case "Pendiente":
-        return "Pendiente"
-      case "Rechazada":
+      case "rejected":
         return "Rechazado"
       default:
-        return "Desconocido"
+        return "Pendiente"
     }
   }
 
   const getFilteredPermissionRequests = () => {
     if (!selectedEmployee) return []
 
-    let filtered = permissionRequests!.filter((req) => req.employeeName === (selectedEmployee as Employee).name)
+    let filtered = (permissionRequests ?? []).filter((req) => req.employeeName === selectedEmployee.name)
 
     if (permissionRecordsFilter !== "all") {
-      filtered = filtered.filter((req) => req.status === permissionRecordsFilter)
+      filtered = filtered.filter((req) => normalizeStatus(req.status) === permissionRecordsFilter)
     }
 
     return filtered
@@ -415,14 +347,33 @@ const exportToExcel = async (
     return Math.ceil(getFilteredPermissionRequests().length / permissionRecordsPerPage)
   }
 
-  const getPermissionFilterCount = (filter: any) => {
+  const getPermissionFilterCount = (filter: string) => {
     if (!selectedEmployee) return 0
-    const requests = permissionRequests!.filter((req) => req.employeeName === (selectedEmployee as Employee).name)
+    const requests = (permissionRequests ?? []).filter((req) => req.employeeName === selectedEmployee.name)
     if (filter === "all") return requests.length
-    return requests.filter((req) => req.status === filter).length
+    return requests.filter((req) => normalizeStatus(req.status) === filter).length
   }
 
+  // Ranking por permisos sobre una copia: `.sort()` directo mutaba el estado del hook.
+  const topAreasByPermissions = permissionsData
+    ? [...permissionsData].sort((a, b) => Number(b.totalPermissions) - Number(a.totalPermissions)).slice(0, 3)
+    : []
+
   if (showPermissionDetail) {
+    // Mientras no haya datos se muestra el esqueleto; con datos previos se mantienen al refiltrar.
+    if (loading && !statistics) return <DashboardSkeleton />
+
+    if (error) return (
+      <div className="min-h-screen bg-background p-6 flex items-center justify-center">
+        <div className="flex flex-col items-center gap-4 text-center">
+          <AlertCircle className="h-12 w-12 text-red-500" />
+          <h2 className="text-xl font-semibold text-gray-800">Error al cargar permisos</h2>
+          <p className="text-gray-500 max-w-sm">{error}</p>
+          <button onClick={() => setShowPermissionDetail(false)} className="text-blue-600 underline text-sm">Volver al resumen</button>
+        </div>
+      </div>
+    )
+
     return (
       <div className="min-h-screen bg-background p-6 transition-colors duration-300">
         <div className="max-w-7xl mx-auto">
@@ -709,9 +660,7 @@ const exportToExcel = async (
                   </CardHeader>
                   <CardContent>
                     <div className="space-y-3">
-                      {permissionsData
-                        .sort((a, b) => b.totalPermissions - a.totalPermissions)
-                        .slice(0, 3)
+                      {topAreasByPermissions
                         .map((area, index) => (
                           <div key={`${area.area}-${index}`} className="flex items-center justify-between p-3 bg-red-50 rounded-lg">
                             <div className="flex items-center gap-3">
@@ -742,9 +691,7 @@ const exportToExcel = async (
                   </CardHeader>
                   <CardContent>
                     <div className="space-y-3">
-                      {permissionsData
-                        .sort((a, b) => b.totalPermissions - a.totalPermissions)
-                        .slice(0, 3)
+                      {topAreasByPermissions
                         .map((area, index) => (
                           <div
                             key={`${area.supervisor}-${index}`}
