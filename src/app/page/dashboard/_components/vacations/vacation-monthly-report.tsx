@@ -145,6 +145,28 @@ export function VacationMonthlyReport({ area, onEmployeeClick }: VacationMonthly
       });
       porArea.columns = [{ width: 28 }, { width: 14 }, { width: 12 }];
 
+      // ── Hoja 3: una fila por solicitud, para filtrar en Excel quién y cuándo ──
+      const solicitudes = workbook.addWorksheet("Solicitudes");
+      solicitudes.addTable({
+        name: "VacacionesSolicitudes",
+        ref: "A1",
+        headerRow: true,
+        totalsRow: true,
+        style: { theme: "TableStyleLight9", showRowStripes: true },
+        columns: [
+          { name: "Empleado", filterButton: true, totalsRowLabel: "Total" },
+          { name: "Área", filterButton: true },
+          { name: "Inicio", filterButton: true },
+          { name: "Fin" },
+          { name: "Días en el mes", totalsRowFunction: "sum" },
+          { name: "Días de la solicitud", totalsRowFunction: "sum" },
+        ],
+        rows: empleados.flatMap((e) =>
+          e.requests.map((r) => [e.name, e.area, r.startDate, r.endDate, r.daysInMonth, r.totalDays]),
+        ),
+      });
+      solicitudes.columns = [{ width: 32 }, { width: 22 }, { width: 14 }, { width: 14 }, { width: 16 }, { width: 20 }];
+
       const buf = await workbook.xlsx.writeBuffer();
       saveAs(
         new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }),

@@ -31,6 +31,7 @@ import {
   BarChart3,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Select,
@@ -89,6 +90,9 @@ export function VacationView({ onBack, allowedArea }: VacationViewProps) {
   );
   const [showFilters, setShowFilters] = useState(true);
   const [showAreaCards, setShowAreaCards] = useState(true);
+  // Pestaña activa: el análisis general o el reporte de quién tomó vacaciones en un mes.
+  // Antes el reporte iba al final de la página y nadie lo encontraba.
+  const [vistaActiva, setVistaActiva] = useState<"analisis" | "mensual">("analisis");
   const [selectedVacationEmployee, setSelectedVacationEmployee] = useState<EmployeeVacationProfile | null>(null);
   const [showVacationEmployeeModal, setShowVacationEmployeeModal] = useState(false);
   const [vacationRecordsFilter, setVacationRecordsFilter] = useState("all");
@@ -311,6 +315,7 @@ export function VacationView({ onBack, allowedArea }: VacationViewProps) {
             </p>
           </div>
         </div>
+        {vistaActiva === "analisis" && (
         <div className="flex items-center gap-2">
           <Button
             variant="outline"
@@ -345,8 +350,45 @@ export function VacationView({ onBack, allowedArea }: VacationViewProps) {
             Exportar Análisis
           </Button>
         </div>
+        )}
       </div>
 
+      <Tabs
+        value={vistaActiva}
+        onValueChange={(v) => setVistaActiva(v as "analisis" | "mensual")}
+        className="mb-6"
+      >
+        <TabsList>
+          <TabsTrigger value="analisis" className="flex items-center gap-2">
+            <BarChart3 className="h-4 w-4" />
+            Análisis por área y empleado
+          </TabsTrigger>
+          <TabsTrigger value="mensual" className="flex items-center gap-2">
+            <CalendarDays className="h-4 w-4" />
+            Reporte mensual
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>
+
+      {/* Reporte mensual: quién tomó vacaciones en el mes elegido, con filtro de área
+          y exportación propia. Abre el mismo perfil que la lista del análisis. */}
+      {vistaActiva === "mensual" && (
+        <div className="space-y-4">
+          <div className="flex items-center gap-4 p-4 bg-white rounded-lg border shadow-sm">
+            <AreaFilter
+              value={selectedArea}
+              onChange={(v) => { setSelectedArea(v); setCurrentEmployeePage(1); }}
+              areas={availableAreas}
+            />
+          </div>
+          <VacationMonthlyReport
+            area={selectedArea === "Todas" ? null : selectedArea}
+            onEmployeeClick={handleVacationEmployeeClick}
+          />
+        </div>
+      )}
+
+      {vistaActiva === "analisis" && (<>
       {/* Filters */}
       {showFilters && (
         <div className="flex items-center gap-4 mb-6 p-4 bg-white rounded-lg border shadow-sm transition-all duration-300 ease-in-out">
@@ -981,13 +1023,7 @@ export function VacationView({ onBack, allowedArea }: VacationViewProps) {
           </div>
         </CardContent>
       </Card>
-
-      {/* Reporte mensual: quién tomó vacaciones en el mes elegido. Respeta el área
-          seleccionada y abre el mismo perfil que la lista de arriba. */}
-      <VacationMonthlyReport
-        area={selectedArea === "Todas" ? null : selectedArea}
-        onEmployeeClick={handleVacationEmployeeClick}
-      />
+      </>)}
     </div>
     {/* Vacation Employee Detail Modal */}
     <Dialog
