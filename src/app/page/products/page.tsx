@@ -2,6 +2,9 @@
 "use client";
 import { useState, useEffect } from "react";
 import { useForm } from "react-hook-form";
+import { useSession } from "next-auth/react";
+// `/api/priceComparison/*` ahora exige token: todas las llamadas van con la sesión.
+import { fetchConSesion } from "@/lib/api";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -19,6 +22,8 @@ interface ApiResponse {
 }
 
 export default function ProductManagement() {
+  const { data: session } = useSession();
+  const token = session?.user?.accessToken;
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]); 
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -32,19 +37,21 @@ export default function ProductManagement() {
   const { register, handleSubmit, reset } = useForm<Product>();
 
   useEffect(() => {
+    if (!token) return; // espera a tener sesión
     const fetchProducts = async () => {
       try {
-        fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/priceComparison/get-all-categories`)
+        fetchConSesion(`/api/priceComparison/get-all-categories`, {}, token)
     .then(res => res.json())
     .then((data: Category[]) => {
        setCategories(data); // TypeScript no se quejará porque las claves coinciden
-    });
+    })
+    .catch((err) => console.error("Error al cargar categorías:", err));
         // Construcción de la URL
-        const url = `${process.env.NEXT_PUBLIC_API_URL}/api/priceComparison/get-all-products?page=${page}&limit=${limit}`;
-        
+        const url = `/api/priceComparison/get-all-products?page=${page}&limit=${limit}`;
+
         // NOTA: Si en el futuro implementas búsqueda en backend, añade: &search=${searchTerm}
-        
-        const response = await fetch(url);
+
+        const response = await fetchConSesion(url, {}, token);
         
         if (!response.ok) {
           throw new Error(`Error HTTP: ${response.status}`);
@@ -73,7 +80,7 @@ export default function ProductManagement() {
 
     return () => clearTimeout(timeoutId);
 
-  }, [page, searchTerm, limit]); // Añadimos limit a las dependencias
+  }, [page, searchTerm, limit, token]); // Añadimos limit a las dependencias
 
   const onSubmit = async (data: SimpleProduct) => {
     console.log("Enviando datos al servidor:", data);
@@ -81,7 +88,7 @@ export default function ProductManagement() {
     try {
       // 1. Realizar la petición POST al endpoint creado
       // Ajusta la URL si tu puerto o prefijo '/api' son diferentes.
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/priceComparison/create-product`, {
+      const response = await fetchConSesion(`/api/priceComparison/create-product`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -91,7 +98,7 @@ export default function ProductManagement() {
             nombre_producto: data.txt_nombre, 
             fk_categoria: data.fk_categoria
         }),
-      });
+      }, token);
 
       if (!response.ok) {
         throw new Error(`Error al crear producto: ${response.statusText}`);

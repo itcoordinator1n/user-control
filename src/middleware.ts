@@ -16,8 +16,9 @@ const rules: Rule[] = [
   // RRHH
   { pattern: /^\/page\/dashboard(?:\/.*)?$/, anyOf: ["METRICS:GENERAL", "RRHH:ADMIN", "RRHH:DASHBOARD", "dashboard:all:view", "dashboard:team:view", "dashboard:team:tree:view", "dashboard:area:view"] },
 
-  // TI / Admin
-  { pattern: /^\/page\/admin(?:\/.*)?$/, anyOf: ["ADMIN:USERS", "dashboard:all:view"] },
+  // TI / Admin — misma lista que PERMISOS_SISTEMA (app/page/admin/_lib/secciones.ts)
+  // y que routePermission del sidebar. Sin exigencia de plataforma `admin` (ver isAuthorized).
+  { pattern: /^\/page\/admin(?:\/.*)?$/, anyOf: ["ADMIN:USERS", "dashboard:all:view", "ROLE:VIEW", "AUDIT:ALL", "AUDIT:AREA"] },
 
   // Jefe / Aplicaciones
   { pattern: /^\/page\/applications(?:\/.*)?$/, anyOf: ["RRHH:APPLICATIONS_MANAGE", "BOSS:APPLICATIONS"] },
@@ -112,8 +113,7 @@ export async function middleware(req: NextRequest) {
       platform = 'tickets';
     } else if (pathname.startsWith('/page/produccion')) {
       platform = 'produccion';
-    } else if (pathname.startsWith('/page/admin')) {
-      platform = 'admin';
+    // /page/admin ya no exige la plataforma `admin`: basta el permiso (alineado con backend)
     } else if (pathname.startsWith('/page/vacations-permits') || pathname.startsWith('/page/dashboard')) {
       platform = 'permisos';
     }

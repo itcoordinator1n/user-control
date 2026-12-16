@@ -1,15 +1,16 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 
 import { AppSidebar } from "@/components/app-sidebar"
 import { Navbar } from "@/components/navbar2"
 import { ThemeProvider } from "@/components/theme-provider"
 
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
-import { useSession } from "next-auth/react"
+import { signOut, useSession } from "next-auth/react"
 import PasswordChangeModal from "@/components/password-change-modal";
 import { Toaster } from "@/components/ui/toaster";
+import { fetchConSesion } from "@/lib/api";
 export default function ClientLayout(
   {
     children,
@@ -24,19 +25,23 @@ export default function ClientLayout(
   // "Iniciar sesión" → sidebar que producía el useState + useEffect
   const isLoggedIn = status === "authenticated"
 
+  // Si el callback `jwt` no pudo renovar el token (401 del backend, usuario
+  // desactivado, roles cambiados...), se cierra la sesión una sola vez.
+  const cerrandoSesion = useRef(false)
+  useEffect(() => {
+    if (session?.error !== "RefreshFailed" || cerrandoSesion.current) return
+    cerrandoSesion.current = true
+    void signOut({ callbackUrl: "/page/login" })
+  }, [session?.error])
+
   useEffect(() => {
     const getFlag = async ()=>{
       try {
         if (!session || !session.user || !session.user.accessToken) return;
+        if (session.error === "RefreshFailed") return;
 
-        const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3000";
-        const res = await fetch(`${apiUrl}/api/auth/get-password-flag`, {
-          method: "GET",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${session.user.accessToken}`,
-          }
-        })
+        // `fetchConSesion` añade el Bearer y cierra sesión si el token fue revocado
+        const res = await fetchConSesion("/api/auth/get-password-flag", { method: "GET" }, session.user.accessToken)
 
         if (!res.ok) {
           const err = await res.json().catch(() => ({}));
@@ -49,7 +54,7 @@ export default function ClientLayout(
         console.warn("No se pudo obtener el flag de contraseña, API no disponible:", error);
       }
     }
-    
+
     getFlag()
   },[status]);
 

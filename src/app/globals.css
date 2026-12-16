@@ -5,13 +5,14 @@
 @layer base {
   :root {
     --background: 0 0% 95%;
-    --foreground: 204 96% 33%;
+    /* Texto base neutro; el azul de marca queda solo en --primary */
+    --foreground: 222 47% 11%;
 
     --card: 0 0% 100%;
-    --card-foreground: 204 96% 33%;
+    --card-foreground: 222 47% 11%;
 
     --popover: 0 0% 100%;
-    --popover-foreground: 204 96% 33%;
+    --popover-foreground: 222 47% 11%;
 
     --primary: 204 96% 33%;
     --primary-foreground: 0 0% 95%;
@@ -19,18 +20,21 @@
     --secondary: 203 52% 49%;
     --secondary-foreground: 0 0% 95%;
 
-    --muted: 203 35% 66%;
-    --muted-foreground: 204 96% 33%;
+    --muted: 210 40% 96%;
+    --muted-foreground: 215 16% 47%;
 
-    --accent: 43 89% 50%;
+    --accent: 210 40% 96%;
     --accent-foreground: 204 96% 33%;
 
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 0 0% 95%;
+    --destructive: 0 72% 42%;
+    --destructive-foreground: 0 0% 98%;
 
-    --border: 203 35% 66%;
-    --input: 203 35% 66%;
+    --border: 214 32% 91%;
+    --input: 214 32% 91%;
     --ring: 204 96% 33%;
+
+    /* Ámbar de marca: solo decorativo (acentos, subrayados), nunca texto base */
+    --brand-accent: 43 89% 50%;
 
     --radius: 0.5rem;
 
@@ -40,22 +44,14 @@
     --chart-4: 43 74% 66%;
     --chart-5: 27 87% 67%;
 
+    /* Sidebar: un solo bloque (antes había dos y ganaban estas declaraciones) */
     --sidebar-background: 0 0% 98%;
-    --sidebar-foreground: 240 5.3% 26.1%;
-    --sidebar-primary: 240 5.9% 10%;
-    --sidebar-primary-foreground: 0 0% 98%;
-    --sidebar-accent: 240 4.8% 95.9%;
-    --sidebar-accent-foreground: 240 5.9% 10%;
-    --sidebar-border: 220 13% 91%;
-    --sidebar-ring: 217.2 91.2% 59.8%;
-
-    --sidebar: 200 40% 93%;
     --sidebar-foreground: 210 100% 23%;
-    --sidebar-border: 214.3 31.8% 91.4%;
     --sidebar-primary: 210 100% 23%;
     --sidebar-primary-foreground: 0 0% 100%;
     --sidebar-accent: 210 100% 23% / 0.1;
     --sidebar-accent-foreground: 210 100% 23%;
+    --sidebar-border: 214.3 31.8% 91.4%;
     --sidebar-ring: 215 20.2% 65.1%;
   }
 
@@ -84,7 +80,10 @@
 
     /* Monokai Yellow/Gold */
     --accent: 54 70% 68%;
+    /* Texto oscuro sobre el amarillo: contraste AA garantizado */
     --accent-foreground: 70 8% 15%;
+
+    --brand-accent: 43 89% 55%;
 
     /* Monokai Red/Pink for destructive */
     --destructive: 0 93% 69%;
@@ -109,8 +108,6 @@
     --sidebar-accent-foreground: 190 81% 67%;
     --sidebar-border: 70 8% 20%;
     --sidebar-ring: 190 81% 67%;
-
-    --sidebar: 70 8% 12%;
   }
 }
 
@@ -160,12 +157,13 @@
   background-color: rgb(51 65 85);
 }
 
-/* Line clamp utility */
-.line-clamp-2 {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+/* Oculta la barra de scroll sin quitar el desplazamiento (chips, pestañas) */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 /* Smooth theme transitions */

@@ -1,6 +1,9 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
+import { useSession } from "next-auth/react";
+// `/api/priceComparison/*` ahora exige token: todas las llamadas van con la sesión.
+import { fetchConSesion } from "@/lib/api";
 import * as XLSX from "xlsx";
 import {
   Download,
@@ -37,6 +40,8 @@ interface ApiResponse {
 // --- COMPONENTE PRINCIPAL ---
 
 export default function PriceComparisonView() {
+  const { data: session } = useSession();
+  const token = session?.user?.accessToken;
     interface Category {
   id: number;
   nombre: string;
@@ -88,9 +93,7 @@ const [selectedDate, setSelectedDate] = useState<string>(
       }
 
       // IMPORTANTE: Ajusta la URL base según tu entorno
-      const response = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/api/priceComparison/get-comparison-table?${params.toString()}`,
-      );
+      const response = await fetchConSesion(`/api/priceComparison/get-comparison-table?${params.toString()}`, {}, token);
 
       if (!response.ok) {
         throw new Error("Error al obtener los datos del servidor");
@@ -106,21 +109,21 @@ const [selectedDate, setSelectedDate] = useState<string>(
     } finally {
       setLoading(false);
     }
-  }, [page, limit, selectedDate, categoryId]);
+  }, [page, limit, selectedDate, categoryId, token]);
 
   // Efecto para cargar datos cuando cambian los filtros
   useEffect(() => {
+    if (!token) return; // espera a tener sesión
     // Al cargar la vista por primera vez, traemos la tabla (para hoy)
     fetchData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []); // Se ejecuta solo una vez al montar
+  }, [token]); // Se ejecuta al montar (cuando ya hay sesión)
 
   useEffect(() => {
+    if (!token) return;
     const fetchCategories = async () => {
       try {
-        const response = await fetch(
-          `${process.env.NEXT_PUBLIC_API_URL}/api/priceComparison/get-all-categories`,
-        );
+        const response = await fetchConSesion(`/api/priceComparison/get-all-categories`, {}, token);
         const data = await response.json();
         setCategories(data);
       } catch (error) {
@@ -129,7 +132,7 @@ const [selectedDate, setSelectedDate] = useState<string>(
     };
 
     fetchCategories();
-  }, []);
+  }, [token]);
 
   // 4. Función para Exportar a Excel
  const handleDownloadExcel = async () => {
@@ -140,21 +143,15 @@ const [selectedDate, setSelectedDate] = useState<string>(
 
       // 2. Construir la URL con los Query Params
       // Ajusta la URL base según tu configuración de rutas en el backend
-      let url = `${process.env.NEXT_PUBLIC_API_URL}/api/priceComparison/download-comparison-table-excel?dia=${dia}&mes=${mes}&anio=${anio}`;
+      let url = `/api/priceComparison/download-comparison-table-excel?dia=${dia}&mes=${mes}&anio=${anio}`;
 
       // Si hay una categoría seleccionada, la agregamos
       if (categoryId) {
         url += `&idCategoria=${categoryId}`;
       }
 
-      // 3. Realizar la petición al Backend
-      const response = await fetch(url, {
-        method: "GET",
-        headers: {
-          // Si tienes autenticación, agrega tu token aquí
-          // 'Authorization': `Bearer ${token}` 
-        },
-      });
+      // 3. Realizar la petición al Backend (con el token de la sesión)
+      const response = await fetchConSesion(url, { method: "GET" }, token);
 
       if (!response.ok) {
         throw new Error("Error al descargar el archivo del servidor");

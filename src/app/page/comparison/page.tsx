@@ -38,6 +38,9 @@ import {
 } from "lucide-react";
 import { Chain, SimpleProduct } from "@/types/comparison";
 import { set } from "date-fns";
+import { useSession } from "next-auth/react";
+// `/api/priceComparison/*` ahora exige token: todas las llamadas van con la sesión.
+import { fetchConSesion } from "@/lib/api";
 
 // --- TIPOS ---
 interface SalesUnit {
@@ -53,6 +56,8 @@ interface Comparison {
 
 // --- COMPONENTE PRINCIPAL ---
 export default function ComparisonsPage() {
+  const { data: session } = useSession();
+  const token = session?.user?.accessToken;
   // Estados de Datos
   const [comparisons, setComparisons] = useState<Comparison[]>([]);
   const [loading, setLoading] = useState(true);
@@ -70,14 +75,13 @@ export default function ComparisonsPage() {
 
   // Cargar lista de comparaciones al montar y al cambiar página/límite
   useEffect(() => {
+    if (!token) return; // espera a tener sesión
     fetchComparisons();
     fetchChains();
-  }, [page, limit]);
+  }, [page, limit, token]);
 
   const fetchChains = async () => {
-    const res2 = await fetch(
-      `${process.env.NEXT_PUBLIC_API_URL}/api/priceComparison/get-all-chains`,
-    );
+    const res2 = await fetchConSesion(`/api/priceComparison/get-all-chains`, {}, token);
     if (res2.ok) {
       const responseData = await res2.json();
       console.log(responseData);
@@ -91,9 +95,7 @@ export default function ComparisonsPage() {
     try {
       setLoading(true);
       // El backend debe devolver: { data: Comparison[], total: number }
-      const res = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/api/priceComparison/get-comparisons?page=${page}&limit=${limit}`,
-      );
+      const res = await fetchConSesion(`/api/priceComparison/get-comparisons?page=${page}&limit=${limit}`, {}, token);
 
       if (res.ok) {
         const responseData = await res.json();
@@ -281,6 +283,8 @@ function ComparisonEditor({
   const [unitId, setUnitId] = useState(
     initialData ? initialData.fk_unidad_venta.toString() : "",
   );
+  const { data: session } = useSession();
+  const token = session?.user?.accessToken;
 
   const [salesUnits, setSalesUnits] = useState<SalesUnit[]>([]);
   const [rows, setRows] = useState<any[]>([]);
@@ -303,10 +307,9 @@ function ComparisonEditor({
   // }, []);
 
   useEffect(() => {
+    if (!token) return;
     const fetchProductChains = async () => {
-      const response = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/api/priceComparison/get-products-by-comparison?id=${comparisonId}`,
-      );
+      const response = await fetchConSesion(`/api/priceComparison/get-products-by-comparison?id=${comparisonId}`, {}, token);
 
       if (!response.ok) {
         throw new Error(`Error HTTP: ${response.status}`);
@@ -314,23 +317,22 @@ function ComparisonEditor({
       const responseData = await response.json();
       console.log(responseData);
     };
-    fetchProductChains();
-  }, []);
+    fetchProductChains().catch((err) => console.error(err));
+  }, [token]);
 
   useEffect(() => {
-    fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/priceComparison/get-all-sales-units`)
+    if (!token) return;
+    fetchConSesion(`/api/priceComparison/get-all-sales-units`, {}, token)
       .then((res) => res.json())
       .then((data) => setSalesUnits(data))
       .catch((err) => console.error(err));
-  }, [comparisonId]);
+  }, [comparisonId, token]);
 
   const handleCreateHead = async () => {
     if (!comparisonName || !unitId) return;
 
     try {
-      const res = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/api/priceComparison/create-comparison`,
-        {
+      const res = await fetchConSesion(`/api/priceComparison/create-comparison`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -338,8 +340,7 @@ function ComparisonEditor({
             nombreComparacion: comparisonName,
             fkProducto: selectedProd?.int_id_producto,
           }),
-        },
-      );
+        }, token);
       const data = await res.json();
       if (res.ok) {
         setComparisonId(data.id_comparacion);
@@ -377,6 +378,7 @@ function ComparisonEditor({
   // }, [debouncedSearch]);
 const [chains, setChains] = useState<Chain[]>([]);
   useEffect(() => {
+    if (!token) return;
     const searchApi = async () => {
       if (!debouncedSearch) {
         setSearchResults([]);
@@ -385,9 +387,7 @@ const [chains, setChains] = useState<Chain[]>([]);
 
       setIsSearching(true);
       try {
-        const res = await fetch(
-          `${process.env.NEXT_PUBLIC_API_URL}/api/priceComparison/search-product-by-name?query=${debouncedSearch}`,
-        );
+        const res = await fetchConSesion(`/api/priceComparison/search-product-by-name?query=${debouncedSearch}`, {}, token);
 
         if (res.ok) {
           const data = await res.json();
@@ -403,12 +403,10 @@ const [chains, setChains] = useState<Chain[]>([]);
     fetchChains();
 
     searchApi();
-  }, [debouncedSearch]);
+  }, [debouncedSearch, token]);
 
   const fetchChains = async () => {
-    const res2 = await fetch(
-      `${process.env.NEXT_PUBLIC_API_URL}/api/priceComparison/get-all-chains`,
-    );
+    const res2 = await fetchConSesion(`/api/priceComparison/get-all-chains`, {}, token);
     if (res2.ok) {
       const responseData = await res2.json();
       console.log(responseData);
@@ -592,6 +590,8 @@ function NewProductRow({ comparisonId, onAdd }: any) {
   const [selectedChain, setSelectedChain] = useState("");
   const [chainProductName, setChainProductName] = useState("");
   const [flags, setFlags] = useState("");
+  const { data: session } = useSession();
+  const token = session?.user?.accessToken;
 
   // Aquí iría tu fetch de búsqueda...
   // useEffect(() => {
@@ -650,16 +650,13 @@ function NewProductRow({ comparisonId, onAdd }: any) {
 
     try {
       // 3. Llamada al Endpoint
-      const res = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/api/priceComparison/create-product-chain`,
-        {
+      const res = await fetchConSesion(`/api/priceComparison/create-product-chain`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
           },
           body: JSON.stringify(payload),
-        },
-      );
+        }, token);
       if (!res.ok) {
         throw new Error(`Error en la petición: ${res.statusText}`);
       }

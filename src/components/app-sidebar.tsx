@@ -75,7 +75,11 @@ const sidebarNavigation: NavItem[] = [
     title: "Sistemas / TI",
     icon: Settings,
     id: "sistemas-ti",
-    subItems: [{ title: "Usuarios", url: "/page/admin", id: "ti-usuarios" }],
+    subItems: [
+      { title: "Usuarios", url: "/page/admin/usuarios", id: "ti-usuarios" },
+      { title: "Roles", url: "/page/admin/roles", id: "ti-roles" },
+      { title: "Auditoría", url: "/page/admin/auditoria", id: "ti-auditoria" },
+    ],
   },
   {
     title: "Mercadeo",
@@ -163,7 +167,11 @@ const routePermission: Record<string, string[]> = {
   "/page/profile":         ["USER:READ", "EMPLOYEE:PROFILE"],
   "/page/vacations-permits": ["RRHH:PERMITS_VIEW", "EMPLOYEE:PERMITS"],
   "/page/dashboard":       ["METRICS:GENERAL", "RRHH:ADMIN", "RRHH:DASHBOARD", "dashboard:all:view", "dashboard:team:view", "dashboard:team:tree:view", "dashboard:area:view"],
-  "/page/admin":           ["ADMIN:USERS", "dashboard:all:view"],
+  // Sistema: la entrada general y cada sección (contrato §5). Misma lista que middleware.ts.
+  "/page/admin":           ["ADMIN:USERS", "dashboard:all:view", "ROLE:VIEW", "AUDIT:ALL", "AUDIT:AREA"],
+  "/page/admin/usuarios":  ["ADMIN:USERS", "dashboard:all:view"],
+  "/page/admin/roles":     ["ROLE:VIEW", "ADMIN:USERS"],
+  "/page/admin/auditoria": ["AUDIT:ALL", "AUDIT:AREA"],
   "/page/applications":    ["RRHH:APPLICATIONS_MANAGE", "BOSS:APPLICATIONS"],
   "/page/tech":            ["TICKET:RESPOND", "TICKET:ADMIN", "TICKET:TECH"],
   "/page/ticket-admin":    ["TICKET:ADMIN"],
@@ -199,8 +207,7 @@ export function AppSidebar() {
       platform = 'tickets';
     } else if (url.startsWith('/page/produccion')) {
       platform = 'produccion';
-    } else if (url.startsWith('/page/admin')) {
-      platform = 'admin';
+    // /page/admin ya no exige la plataforma `admin`: basta el permiso (igual que middleware)
     } else if (url.startsWith('/page/vacations-permits') || url.startsWith('/page/dashboard')) {
       platform = 'permisos';
     }

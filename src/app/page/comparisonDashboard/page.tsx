@@ -1,6 +1,9 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { useSession } from 'next-auth/react';
+// `/api/priceComparison/*` ahora exige token: todas las llamadas van con la sesión.
+import { fetchConSesion } from '@/lib/api';
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer
 } from 'recharts';
@@ -59,6 +62,8 @@ interface ChartDataPoint {
 // --- Componente Principal ---
 
 const ComparisonDashboardPage = () => {
+  const { data: session } = useSession();
+  const token = session?.user?.accessToken;
   // --- Estados de Datos ---
   const [comparisons, setComparisons] = useState<ComparisonItem[]>([]);
   const [selectedComparisonId, setSelectedComparisonId] = useState<number | string>('');
@@ -77,10 +82,11 @@ const ComparisonDashboardPage = () => {
 
   // 1. Fetch Comparaciones
   useEffect(() => {
+    if (!token) return; // espera a tener sesión
     const fetchComparisons = async () => {
       try {
         setLoadingList(true);
-        const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/priceComparison/get-comparisons?page=1&limit=100`);
+        const res = await fetchConSesion(`/api/priceComparison/get-comparisons?page=1&limit=100`, {}, token);
         if (res.ok) {
           const responseData = await res.json();
           if (responseData.data && typeof responseData.total_en_vista === "number") {
@@ -103,15 +109,15 @@ const ComparisonDashboardPage = () => {
     };
     fetchComparisons();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [token]);
 
   // 2. Fetch Historial
   useEffect(() => {
-    if (!selectedComparisonId) return;
+    if (!selectedComparisonId || !token) return;
     const fetchHistory = async () => {
       try {
         setLoadingHistory(true);
-        const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/priceComparison/price-comparison-history?idComparacion=${selectedComparisonId}`);
+        const res = await fetchConSesion(`/api/priceComparison/price-comparison-history?idComparacion=${selectedComparisonId}`, {}, token);
         if (res.ok) {
           const data = await res.json() as HistoryResponse;
           if (data.productos && data.productos.length > 0) {
@@ -129,18 +135,18 @@ const ComparisonDashboardPage = () => {
       }
     };
     fetchHistory();
-  }, [selectedComparisonId]);
+  }, [selectedComparisonId, token]);
 
   // --- Nueva Función: Descargar Excel ---
   const handleDownloadExcel = async () => {
     try {
       setDownloading(true);
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/priceComparison/create-scraping`, {
+      const res = await fetchConSesion(`/api/priceComparison/create-scraping`, {
         method: 'POST',
         body: JSON.stringify({
 
         }),
-      });
+      }, token);
 
       if (!res.ok) throw new Error('Error en la descarga del archivo');
 

@@ -51,7 +51,11 @@ module.exports = {
   				DEFAULT: 'hsl(var(--card))',
   				foreground: 'hsl(var(--card-foreground))'
   			},
-  			chart: {
+  			brand: {
+				// Ámbar de marca, solo decorativo
+				accent: 'hsl(var(--brand-accent))'
+			},
+			chart: {
   				'1': 'hsl(var(--chart-1))',
   				'2': 'hsl(var(--chart-2))',
   				'3': 'hsl(var(--chart-3))',
