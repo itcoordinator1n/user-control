@@ -277,6 +277,8 @@ export interface AreaSchedule {
    */
   grupoId?: number | null;
   grupo?: string | null;
+  /** El área trabaja sábado: el sábado cuenta como día de vacaciones. */
+  worksSaturday?: boolean;
   updatedAt?: string | null;
   updatedBy?: string | null;
 }
@@ -287,6 +289,8 @@ export interface HolidayConfig {
   name: string;
   isNational: boolean;
   areas: string[];     // empty = applies to all areas
+  /** La empresa carga este feriado a vacaciones (el empleado gasta un día). */
+  chargeVacation?: boolean;
 }
 
 /**

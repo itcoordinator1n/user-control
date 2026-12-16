@@ -234,11 +234,20 @@ export default function SupervisorDashboard() {
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${session?.user?.accessToken}` },
         body: JSON.stringify({ id: selectedRequest.id, status: statusPayload, comments: supervisorComments }),
       });
-      if (!res.ok) throw new Error("Error");
+      if (!res.ok) {
+        // El backend devuelve `error` con el motivo (p. ej. 409 por solape con otras
+        // vacaciones aprobadas); se muestra tal cual en el modal.
+        const body = await res.json().catch(() => null);
+        throw new Error(
+          body && typeof body.error === "string"
+            ? body.error
+            : "No se pudo procesar la solicitud. Intenta de nuevo."
+        );
+      }
       setRequests((prev) => prev.map((r) => r.id === selectedRequest.id ? { ...r, status: actionStatus as any, comments: supervisorComments } : r));
       setWaitStatus("success");
     } catch (e) {
-      setWaitError("Error");
+      setWaitError(e instanceof Error ? e.message : "No se pudo procesar la solicitud. Intenta de nuevo.");
       setWaitStatus("error");
     }
   };
@@ -411,7 +420,7 @@ export default function SupervisorDashboard() {
         getStatusBadge={getStatusBadge} 
       />
 
-      <WaitModal isOpen={waitStatus !== "idle"} status={waitStatus === "idle" ? "loading" : waitStatus} title={waitStatus === "loading" ? "Procesando..." : "Finalizado"} onClose={() => setWaitStatus("idle")} />
+      <WaitModal isOpen={waitStatus !== "idle"} status={waitStatus === "idle" ? "loading" : waitStatus} title={waitStatus === "loading" ? "Procesando..." : waitStatus === "error" ? "No se pudo procesar" : "Finalizado"} errorMessage={waitError} onClose={() => setWaitStatus("idle")} />
     </div>
   );
 }

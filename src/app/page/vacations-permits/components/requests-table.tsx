@@ -9,6 +9,8 @@ import { RequestStatusBadge } from "./request-status-badge"
 import { RequestDetailsModal } from "./request-details-modal"
 import { TableFilters, type FilterState } from "./table-filters"
 import {  useSession } from "next-auth/react";
+import { useHolidays } from "../_hooks/use-holidays"
+import { contarDiasHabiles, contarDiasTotales, parsearFechaLocal } from "../_lib/dias-habiles"
 
 interface PermitRequest {
   id: string
@@ -37,7 +39,10 @@ interface VacationRequest {
   id: string
   period: string
   days: number
-  workDays: number
+  /** Días hábiles ya calculados por el backend (regla completa). Si viene, manda. */
+  workDays?: number
+  /** Si el área del solicitante trabaja sábado (lo manda el backend al jefe). */
+  worksSaturday?: boolean
   halfDay?: boolean
   status: "pendiente" | "aprobada" | "rechazada"
   approver: string
@@ -51,44 +56,34 @@ interface VacationRequest {
   endDateTime?: string
 }
 
-function parseDateOnly(s: string): Date {
-  if (!s) return new Date(NaN)
-  if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
-    const part = s.split("T")[0].split(" ")[0]
-    const [y, m, d] = part.split("-")
-    return new Date(Number(y), Number(m) - 1, Number(d))
-  }
-  if (/^\d{2}\/\d{2}\/\d{4}$/.test(s)) {
-    const [d, m, y] = s.split("/")
-    return new Date(Number(y), Number(m) - 1, Number(d))
-  }
-  return new Date(NaN)
-}
-
-function calcVacDays(req: VacationRequest): { total: number; work: number } {
+// Días hábiles con el mismo helper que el calendario, la vista previa y el modal.
+// Si el backend ya mandó `workDays` (regla completa: sábados según área y feriados
+// cargados a vacaciones) se usa tal cual; si no, se calcula aquí con la misma regla.
+function calcVacDays(
+  req: VacationRequest,
+  feriados: Set<string>,
+  trabajaSabado: boolean,
+): { total: number; work: number } {
   const startStr = req.startDateTime ? req.startDateTime : req.startDate
   const endStr   = req.endDateTime ? req.endDateTime : req.endDate
-  const start = parseDateOnly(startStr)
-  const end   = parseDateOnly(endStr)
+  const start = parsearFechaLocal(startStr)
+  const end   = parsearFechaLocal(endStr)
+  const workBackend = typeof req.workDays === "number" ? req.workDays : undefined
   if (isNaN(start.getTime()) || isNaN(end.getTime())) {
-    return { total: req.days ? req.days : 0, work: req.workDays ? req.workDays : 0 }
+    return { total: req.days ? req.days : 0, work: workBackend ?? 0 }
   }
   const isSingleDay = start.getTime() === end.getTime()
   const multiplier  = req.halfDay && isSingleDay ? 0.5 : 1
-  const totalFull   = Math.round((end.getTime() - start.getTime()) / 86_400_000) + 1
-  let workFull = 0
-  const cur = new Date(start)
-  while (cur <= end) {
-    const dow = cur.getDay()
-    if (dow !== 0 && dow !== 6) workFull++
-    cur.setDate(cur.getDate() + 1)
+  return {
+    total: contarDiasTotales(start, end) * multiplier,
+    work:  workBackend ?? contarDiasHabiles(start, end, feriados, req.worksSaturday ?? trabajaSabado) * multiplier,
   }
-  return { total: totalFull * multiplier, work: workFull * multiplier }
 }
 type Request = PermitRequest | VacationRequest;
 
 function VacationDaysInfo({ request }: { request: VacationRequest }) {
-  const { total, work } = calcVacDays(request)
+  const { feriados, trabajaSabado } = useHolidays()
+  const { total, work } = calcVacDays(request, feriados, trabajaSabado)
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       {request.halfDay && (
@@ -107,7 +102,8 @@ function VacationDaysInfo({ request }: { request: VacationRequest }) {
 }
 
 function VacationDaysInfoMobile({ request }: { request: VacationRequest }) {
-  const { total, work } = calcVacDays(request)
+  const { feriados, trabajaSabado } = useHolidays()
+  const { total, work } = calcVacDays(request, feriados, trabajaSabado)
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between text-sm">

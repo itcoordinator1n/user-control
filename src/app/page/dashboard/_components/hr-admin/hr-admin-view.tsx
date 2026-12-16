@@ -206,7 +206,7 @@ export function HRAdminView({ onBack }: HRAdminViewProps) {
   const [holidays, setHolidays] = useState<HolidayConfig[]>([]);
   const [holidayDialog, setHolidayDialog] = useState(false);
   const [holidayDraft, setHolidayDraft] = useState<Omit<HolidayConfig, "id">>({
-    date: "", name: "", isNational: true, areas: [],
+    date: "", name: "", isNational: true, areas: [], chargeVacation: false,
   });
 
   // ── Pay-hours exceptions ──────────────────────────────────────────────────────
@@ -260,10 +260,14 @@ export function HRAdminView({ onBack }: HRAdminViewProps) {
       graceMins: h.graceMins ?? 15,
       grupoId: (h as { grupoId?: number | null }).grupoId ?? null,
       grupo: (h as { grupo?: string | null }).grupo ?? null,
+      worksSaturday: Boolean(h.worksSaturday),
       updatedAt: h.updatedAt, updatedBy: h.updatedBy,
     }))));
     ok(grp, setGrupos);
-    ok(fes, (v) => setHolidays(v.map(f => ({ id: f.id, date: f.date, name: f.name, isNational: f.isNational, areas: f.areas }))));
+    ok(fes, (v) => setHolidays(v.map(f => ({
+      id: f.id, date: f.date, name: f.name, isNational: f.isNational, areas: f.areas,
+      chargeVacation: Boolean(f.chargeVacation),
+    }))));
     ok(pay, (v) => setExceptions(v.map(e => ({
       id: e.id, date: e.date, employeeId: e.employeeId, employeeName: e.employeeName,
       area: e.area, reason: e.reason, status: e.status,
@@ -346,12 +350,14 @@ export function HRAdminView({ onBack }: HRAdminViewProps) {
               startTime: scheduleDraft.startTime,
               endTime: scheduleDraft.endTime,
               graceMins: scheduleDraft.graceMins,
+              worksSaturday: Boolean(scheduleDraft.worksSaturday),
             }, token)
           : hrApi.createSchedule({
               area: scheduleDraft.area,
               startTime: scheduleDraft.startTime,
               endTime: scheduleDraft.endTime,
               graceMins: scheduleDraft.graceMins,
+              worksSaturday: Boolean(scheduleDraft.worksSaturday),
             }, token),
       () => { setScheduleDialog(false); setEditingSchedule(null); },
     );
@@ -495,14 +501,18 @@ export function HRAdminView({ onBack }: HRAdminViewProps) {
   // ─── Holiday helpers ──────────────────────────────────────────────────────────
   const saveHoliday = () =>
     ejecutar(
-      () => hrApi.createHoliday({ ...holidayDraft }, token),
+      () => hrApi.createHoliday({ ...holidayDraft, chargeVacation: Boolean(holidayDraft.chargeVacation) }, token),
       () => {
         setHolidayDialog(false);
-        setHolidayDraft({ date: "", name: "", isNational: true, areas: [] });
+        setHolidayDraft({ date: "", name: "", isNational: true, areas: [], chargeVacation: false });
       },
     );
 
   const deleteHoliday = (id: number) => ejecutar(() => hrApi.deleteHoliday(id, token));
+
+  // Alterna si el feriado se carga a vacaciones; `ejecutar` recarga la lista al terminar.
+  const toggleHolidayCharge = (h: HolidayConfig) =>
+    ejecutar(() => hrApi.updateHoliday(h.id, { chargeVacation: !h.chargeVacation }, token));
 
   // ─── Pay-hours exception helpers ──────────────────────────────────────────────
   const savePayException = () =>
@@ -984,7 +994,7 @@ export function HRAdminView({ onBack }: HRAdminViewProps) {
                 size="sm"
                 onClick={() => {
                   setEditingSchedule(null);
-                  setScheduleDraft({ area: "", startTime: "", endTime: "", graceMins: 15 });
+                  setScheduleDraft({ area: "", startTime: "", endTime: "", graceMins: 15, worksSaturday: false });
                   setScheduleDialog(true);
                 }}
                 className="flex items-center gap-2"
@@ -1003,6 +1013,7 @@ export function HRAdminView({ onBack }: HRAdminViewProps) {
                     <TableHead className="text-center">Salida</TableHead>
                     <TableHead className="text-center">Tolerancia</TableHead>
                     <TableHead className="text-center">Límite tardanza</TableHead>
+                    <TableHead className="text-center">Sábado</TableHead>
                     <TableHead className="text-center">Excepciones</TableHead>
                     <TableHead className="w-20" />
                   </TableRow>
@@ -1034,6 +1045,13 @@ export function HRAdminView({ onBack }: HRAdminViewProps) {
                         </TableCell>
                         <TableCell className="text-center font-mono text-orange-600">
                           {lateLimit(s)}
+                        </TableCell>
+                        <TableCell className="text-center">
+                          {s.worksSaturday ? (
+                            <Badge className="bg-emerald-100 text-emerald-800 border-emerald-200">Trabaja</Badge>
+                          ) : (
+                            <span className="text-gray-400 text-xs">—</span>
+                          )}
                         </TableCell>
                         <TableCell className="text-center">
                           {exCount > 0 ? (
@@ -1073,12 +1091,15 @@ export function HRAdminView({ onBack }: HRAdminViewProps) {
                 <CalendarOff className="h-5 w-5 text-amber-600" />
                 Días Festivos y Libres
               </CardTitle>
-              <Button size="sm" onClick={() => { setHolidayDraft({ date: "", name: "", isNational: true, areas: [] }); setHolidayDialog(true); }} className="flex items-center gap-2">
+              <Button size="sm" onClick={() => { setHolidayDraft({ date: "", name: "", isNational: true, areas: [], chargeVacation: false }); setHolidayDialog(true); }} className="flex items-center gap-2">
                 <Plus className="h-4 w-4" />
                 Agregar Día
               </Button>
             </CardHeader>
             <CardContent>
+              <p className="text-xs text-gray-500 mb-3">
+                Los feriados nacionales no se descuentan de las vacaciones salvo que se marquen como cargados a vacaciones.
+              </p>
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -1086,6 +1107,7 @@ export function HRAdminView({ onBack }: HRAdminViewProps) {
                     <TableHead>Nombre</TableHead>
                     <TableHead className="text-center">Alcance</TableHead>
                     <TableHead>Áreas</TableHead>
+                    <TableHead className="text-center">Vacaciones</TableHead>
                     <TableHead className="w-20" />
                   </TableRow>
                 </TableHeader>
@@ -1109,6 +1131,24 @@ export function HRAdminView({ onBack }: HRAdminViewProps) {
                       </TableCell>
                       <TableCell className="text-sm text-gray-600">
                         {h.areas.length === 0 ? "Todas las áreas" : h.areas.join(", ")}
+                      </TableCell>
+                      <TableCell className="text-center">
+                        <div className="flex items-center justify-center gap-1.5">
+                          {h.chargeVacation ? (
+                            <Badge className="bg-amber-100 text-amber-800 border-amber-200">Se descuenta</Badge>
+                          ) : (
+                            <Badge variant="outline" className="text-gray-600">No se descuenta</Badge>
+                          )}
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 px-2 text-xs"
+                            title={h.chargeVacation ? "Dejar de cargar a vacaciones" : "Cargar a vacaciones"}
+                            onClick={() => toggleHolidayCharge(h)}
+                          >
+                            <Repeat className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
                       </TableCell>
                       <TableCell>
                         <Button variant="ghost" size="sm" className="text-red-500 hover:text-red-700" onClick={() => deleteHoliday(h.id)}>
@@ -1960,6 +2000,17 @@ export function HRAdminView({ onBack }: HRAdminViewProps) {
                 </p>
               )}
             </div>
+            <label className="flex items-start gap-2 rounded-lg border p-3 cursor-pointer">
+              <input
+                type="checkbox"
+                className="rounded mt-0.5"
+                checked={Boolean(scheduleDraft.worksSaturday)}
+                onChange={(e) => setScheduleDraft((d) => ({ ...d, worksSaturday: e.target.checked }))}
+              />
+              <span className="text-sm">
+                El área trabaja sábado (cuenta como día de vacaciones)
+              </span>
+            </label>
           </div>
           <DialogFooter className="gap-2">
             <Button variant="outline" onClick={() => setScheduleDialog(false)}>
@@ -2011,6 +2062,17 @@ export function HRAdminView({ onBack }: HRAdminViewProps) {
                 ))}
               </div>
             )}
+            <label className="flex items-start gap-2 rounded-lg border p-3 cursor-pointer">
+              <input
+                type="checkbox"
+                className="rounded mt-0.5"
+                checked={Boolean(holidayDraft.chargeVacation)}
+                onChange={(e) => setHolidayDraft((d) => ({ ...d, chargeVacation: e.target.checked }))}
+              />
+              <span className="text-sm">
+                La empresa carga este feriado a vacaciones (el empleado gasta un día)
+              </span>
+            </label>
           </div>
           <DialogFooter className="gap-2">
             <Button variant="outline" onClick={() => setHolidayDialog(false)}><X className="h-4 w-4 mr-1" />Cancelar</Button>

@@ -51,6 +51,8 @@ export interface AreaScheduleDTO {
   graceMins: number | null;
   /** Grupo al que pertenece el área, si comparte jornada con otras. */
   grupo?: string | null;
+  /** El área trabaja sábado: el sábado cuenta como día de vacaciones. */
+  worksSaturday: boolean;
   updatedAt: string | null;
   updatedBy: string | null;
 }
@@ -92,6 +94,8 @@ export interface HolidayDTO {
   name: string;
   isNational: boolean;
   areas: string[];
+  /** La empresa carga este feriado a vacaciones: el empleado sí gasta un día. */
+  chargeVacation: boolean;
 }
 
 export interface PayExceptionDTO {
@@ -239,14 +243,14 @@ export const getSchedules = (token?: string) =>
   pedir<AreaScheduleDTO[]>("/schedules", token, { method: "GET" }, "No se pudieron cargar los horarios");
 
 export const createSchedule = (
-  datos: { area: string; startTime: string; endTime: string; graceMins: number },
+  datos: { area: string; startTime: string; endTime: string; graceMins: number; worksSaturday?: boolean },
   token?: string,
 ) => pedir<AreaScheduleDTO>("/schedules", token, { method: "POST", body: JSON.stringify(datos) },
   "No se pudo crear el horario");
 
 export const updateSchedule = (
   id: number,
-  datos: Partial<{ startTime: string; endTime: string; graceMins: number }>,
+  datos: Partial<{ startTime: string; endTime: string; graceMins: number; worksSaturday: boolean }>,
   token?: string,
 ) => pedir<AreaScheduleDTO>(`/schedules/${id}`, token, { method: "PUT", body: JSON.stringify(datos) },
   "No se pudo guardar el horario");
@@ -318,10 +322,17 @@ export const getHolidays = (year: number | undefined, token?: string) =>
     "No se pudieron cargar los festivos");
 
 export const createHoliday = (
-  datos: { date: string; name: string; isNational: boolean; areas: string[] },
+  datos: { date: string; name: string; isNational: boolean; areas: string[]; chargeVacation?: boolean },
   token?: string,
 ) => pedir<HolidayDTO>("/holidays", token, { method: "POST", body: JSON.stringify(datos) },
   "No se pudo crear el festivo");
+
+export const updateHoliday = (
+  id: number,
+  datos: Partial<{ date: string; name: string; isNational: boolean; areas: string[]; chargeVacation: boolean }>,
+  token?: string,
+) => pedir<HolidayDTO>(`/holidays/${id}`, token, { method: "PUT", body: JSON.stringify(datos) },
+  "No se pudo actualizar el festivo");
 
 export const deleteHoliday = (id: number, token?: string) =>
   pedir<{ deleted: number }>(`/holidays/${id}`, token, { method: "DELETE" },

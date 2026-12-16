@@ -4,6 +4,8 @@ import { useState } from "react"
 import { ChevronLeft, ChevronRight } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
+import { useHolidays } from "../_hooks/use-holidays"
+import { aISO, contarDiasHabiles, contarDiasTotales, esDiaQueCuenta } from "../_lib/dias-habiles"
 
 interface VacationCalendarProps {
   startDate?: Date
@@ -17,6 +19,10 @@ interface VacationCalendarProps {
 export function VacationCalendar({ startDate, endDate, onDateRangeChange, availableDays = 0,setHalfDay,halfDay }: VacationCalendarProps) {
   const [currentMonth, setCurrentMonth] = useState(new Date())
   const [selectingStart, setSelectingStart] = useState(true)
+  // Feriados generales: se marcan en la cuadrícula y no cuentan como día laborable,
+  // igual que un domingo (o un sábado si el área no trabaja sábado). Los cargados a
+  // vacaciones sí se descuentan y van en ámbar. Sí pueden quedar dentro del rango.
+  const { feriados, nombres, cargadosAVacaciones, trabajaSabado } = useHolidays()
 
   const monthNames = [
     "enero",
@@ -99,27 +105,20 @@ export function VacationCalendar({ startDate, endDate, onDateRangeChange, availa
     setSelectingStart(true)
   }
 
-  const countWorkDays = (start: Date, end: Date): number => {
-    let count = 0
-    const current = new Date(start)
-    while (current <= end) {
-      const dow = current.getDay()
-      if (dow !== 0 && dow !== 6) count++
-      current.setDate(current.getDate() + 1)
-    }
-    return count
-  }
+  const nombreFeriado = (date: Date): string | undefined => nombres.get(aISO(date))
+  const esCargadoAVacaciones = (date: Date): boolean => cargadosAVacaciones.has(aISO(date))
 
   const days = getDaysInMonth(currentMonth)
   const isSingleDay = startDate && endDate && startDate.getTime() === endDate.getTime()
   const halfDayMultiplier = halfDay && isSingleDay ? 0.5 : 1
 
   const totalDays = startDate && endDate
-    ? (Math.ceil((endDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24)) + 1) * halfDayMultiplier
+    ? contarDiasTotales(startDate, endDate) * halfDayMultiplier
     : 0
 
+  // Mismo helper que la vista previa, la tabla y el modal del jefe.
   const workDays = startDate && endDate
-    ? countWorkDays(startDate, endDate) * halfDayMultiplier
+    ? contarDiasHabiles(startDate, endDate, feriados, trabajaSabado) * halfDayMultiplier
     : 0
   return (
     <div className="space-y-4">
@@ -145,24 +144,55 @@ export function VacationCalendar({ startDate, endDate, onDateRangeChange, availa
         </div>
 
         <div className="grid grid-cols-7 gap-0.5 sm:gap-1">
-          {days.map((day, index) => (
-            <div key={index} className="aspect-square">
-              {day && (
-                <button
-                  onClick={() => handleDateClick(day)}
-                  className={cn(
-                    "w-full h-full text-xs sm:text-sm rounded hover:bg-blue-100 transition-colors",
-                    isDateSelected(day) && "bg-yellow-400 text-white font-medium",
-                    isDateInRange(day) && !isDateSelected(day) && "bg-blue-100",
-                    !day && "invisible",
-                  )}
-                >
-                  {day.getDate()}
-                </button>
-              )}
-            </div>
-          ))}
+          {days.map((day, index) => {
+            const feriado = day ? nombreFeriado(day) : undefined
+            const cargado = day ? esCargadoAVacaciones(day) : false
+            // Sábado que no cuenta (el área no trabaja sábado) o domingo: se atenúa.
+            const noCuenta = day ? !esDiaQueCuenta(day, trabajaSabado) : false
+            const title = feriado
+              ? cargado ? `${feriado} — Se descuenta de vacaciones` : feriado
+              : undefined
+            return (
+              <div key={index} className="aspect-square">
+                {day && (
+                  <button
+                    onClick={() => handleDateClick(day)}
+                    title={title}
+                    aria-label={feriado ? `${day.getDate()}, feriado: ${title}` : undefined}
+                    className={cn(
+                      "w-full h-full text-xs sm:text-sm rounded hover:bg-blue-100 transition-colors",
+                      noCuenta && !feriado && "text-gray-400",
+                      // Feriado: fondo propio; el rango y la selección pintan encima.
+                      feriado && !cargado && "bg-rose-50 text-rose-700 font-medium",
+                      feriado && cargado && "bg-amber-50 text-amber-700 font-medium",
+                      isDateInRange(day) && !isDateSelected(day) && "bg-blue-100",
+                      isDateSelected(day) && "bg-yellow-400 text-white font-medium",
+                    )}
+                  >
+                    {day.getDate()}
+                  </button>
+                )}
+              </div>
+            )
+          })}
         </div>
+        {(feriados.size > 0 || cargadosAVacaciones.size > 0 || trabajaSabado) && (
+          <div className="mt-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[10px] sm:text-xs text-gray-500">
+            {feriados.size > 0 && (
+              <span className="flex items-center gap-1.5">
+                <span className="inline-block h-2.5 w-2.5 rounded bg-rose-50 border border-rose-200" />
+                Feriado (no cuenta como día laborable)
+              </span>
+            )}
+            {cargadosAVacaciones.size > 0 && (
+              <span className="flex items-center gap-1.5">
+                <span className="inline-block h-2.5 w-2.5 rounded bg-amber-50 border border-amber-200" />
+                Feriado cargado a vacaciones (se descuenta)
+              </span>
+            )}
+            {trabajaSabado && <span>Tu área trabaja sábado: el sábado cuenta como día laborable</span>}
+          </div>
+        )}
       </div>
 
       <div className="space-y-2 text-xs sm:text-sm">

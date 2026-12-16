@@ -25,6 +25,8 @@ import { WaitModal } from "./wait-modal"
 import { useEffect, useState } from "react"
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { useSession } from "next-auth/react"
+import { useHolidays } from "../_hooks/use-holidays"
+import { contarDiasHabiles, contarDiasTotales, parsearFechaLocal } from "../_lib/dias-habiles"
 
 interface RequestDetailsModalProps {
   open: boolean
@@ -50,48 +52,8 @@ interface UserProfile {
   supervisorPosition: string;
 }
 
-/**
- * Parsea un string de fecha en múltiples formatos a Date (sin componente de hora).
- * Soporta: "YYYY-MM-DD", "YYYY-MM-DDTHH:mm:ss", "YYYY-MM-DD HH:mm:ss", "DD/MM/YYYY"
- */
-function parseDateOnly(s: string): Date {
-  if (!s) return new Date(NaN)
-  // ISO o "YYYY-MM-DD HH:mm:ss"
-  if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
-    const part = s.split("T")[0].split(" ")[0]  // "YYYY-MM-DD"
-    const [y, m, d] = part.split("-")
-    return new Date(Number(y), Number(m) - 1, Number(d))
-  }
-  // "DD/MM/YYYY"
-  if (/^\d{2}\/\d{2}\/\d{4}$/.test(s)) {
-    const [d, m, y] = s.split("/")
-    return new Date(Number(y), Number(m) - 1, Number(d))
-  }
-  return new Date(s)
-}
-
-/** Cuenta días laborables (lun–vie) entre dos fechas inclusive */
-function countWorkDays(startStr: string, endStr: string): number {
-  const start = parseDateOnly(startStr)
-  const end   = parseDateOnly(endStr)
-  if (isNaN(start.getTime()) || isNaN(end.getTime())) return 0
-  let count = 0
-  const cur = new Date(start)
-  while (cur <= end) {
-    const dow = cur.getDay()
-    if (dow !== 0 && dow !== 6) count++
-    cur.setDate(cur.getDate() + 1)
-  }
-  return count
-}
-
-/** Cuenta días totales entre dos fechas inclusive */
-function countTotalDays(startStr: string, endStr: string): number {
-  const start = parseDateOnly(startStr)
-  const end   = parseDateOnly(endStr)
-  if (isNaN(start.getTime()) || isNaN(end.getTime())) return 0
-  return Math.round((end.getTime() - start.getTime()) / 86_400_000) + 1
-}
+// El parseo de fechas y el conteo de días (totales y hábiles menos feriados) viven en
+// ../_lib/dias-habiles para que el jefe vea aquí el mismo número que el empleado.
 
 /** Extrae solo la parte de fecha de "YYYY-MM-DD HH:mm:ss" o ISO y la formatea a "DD/MM/YYYY" */
 function formatDatePart(dt?: string): string {
@@ -116,6 +78,14 @@ export function RequestDetailsModal({
 }: RequestDetailsModalProps) {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const { data: session, status } = useSession();
+  // Feriados generales para contar días hábiles como lo hace el backend.
+  const { feriados, trabajaSabado } = useHolidays()
+  // Si el backend ya mandó workDays (regla completa) se usa; si no, se calcula aquí
+  // con el sábado del solicitante (o el del usuario si no viene por fila).
+  const workDaysBackend: number | undefined =
+    typeof request?.workDays === "number" ? request.workDays : undefined
+  const sabadoSolicitud: boolean =
+    typeof request?.worksSaturday === "boolean" ? request.worksSaturday : trabajaSabado
   const [error, setError] = useState<string | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(false);
@@ -153,7 +123,14 @@ export function RequestDetailsModal({
         }
       )
       if (res.status === 403) { setActionError("No tienes permiso para aprobar esta solicitud."); setActionStatus("error"); return }
-      if (res.status === 409) { setActionError("Esta solicitud ya fue procesada anteriormente."); setActionStatus("error"); return }
+      if (res.status === 409) {
+        // 409 también llega por solape con otras vacaciones aprobadas: se usa el
+        // mensaje del backend y se deja el genérico solo si no viene.
+        const body = await res.json().catch(() => null)
+        setActionError(body && typeof body.error === "string" ? body.error : "Esta solicitud ya fue procesada anteriormente.")
+        setActionStatus("error")
+        return
+      }
       if (!res.ok) { setActionError("Error al aprobar. Intenta de nuevo."); setActionStatus("error"); return }
       setActionStatus("success")
     } catch {
@@ -327,14 +304,14 @@ export function RequestDetailsModal({
         const pdfStart = request.startDateTime ?? request.start_datetime ?? request.startDate ?? request.start_date
         const pdfEnd   = request.endDateTime   ?? request.end_datetime   ?? request.endDate   ?? request.end_date
         const pdfIsSingleDay = pdfStart && pdfEnd &&
-          parseDateOnly(pdfStart).getTime() === parseDateOnly(pdfEnd).getTime()
+          parsearFechaLocal(pdfStart).getTime() === parsearFechaLocal(pdfEnd).getTime()
         const pdfMultiplier = request.halfDay && pdfIsSingleDay ? 0.5 : 1
         const pdfTotal = pdfStart && pdfEnd
-          ? countTotalDays(pdfStart, pdfEnd) * pdfMultiplier
+          ? contarDiasTotales(pdfStart, pdfEnd) * pdfMultiplier
           : (request.days ?? 0)
-        const pdfWork  = pdfStart && pdfEnd
-          ? countWorkDays(pdfStart, pdfEnd) * pdfMultiplier
-          : (request.workDays ?? 0)
+        const pdfWork  = workDaysBackend ?? (pdfStart && pdfEnd
+          ? contarDiasHabiles(pdfStart, pdfEnd, feriados, sabadoSolicitud) * pdfMultiplier
+          : 0)
         const halfDayLabel = request.halfDay && pdfIsSingleDay ? " — Medio día" : ""
         page.drawText(`Días: ${pdfTotal} total (${pdfWork} laborables)${halfDayLabel}`, { x: MARGIN_X, y: cursorY, size: 11, font: fontRegular, color: COLOR_TEXT })
         cursorY -= 15
@@ -503,14 +480,14 @@ export function RequestDetailsModal({
                                 request.endDateTime ?? request.end_datetime ??
                                 request.endDate     ?? request.end_date
                               const isSingleDay = startStr && endStr &&
-                                parseDateOnly(startStr).getTime() === parseDateOnly(endStr).getTime()
+                                parsearFechaLocal(startStr).getTime() === parsearFechaLocal(endStr).getTime()
                               const multiplier = request.halfDay && isSingleDay ? 0.5 : 1
                               const total = startStr && endStr
-                                ? countTotalDays(startStr, endStr) * multiplier
+                                ? contarDiasTotales(startStr, endStr) * multiplier
                                 : (request.days ?? 0)
-                              const work = startStr && endStr
-                                ? countWorkDays(startStr, endStr) * multiplier
-                                : (request.workDays ?? 0)
+                              const work = workDaysBackend ?? (startStr && endStr
+                                ? contarDiasHabiles(startStr, endStr, feriados, sabadoSolicitud) * multiplier
+                                : 0)
                               return (
                                 <>
                                   {request.halfDay && isSingleDay && (

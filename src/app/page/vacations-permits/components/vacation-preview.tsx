@@ -9,6 +9,8 @@ import { useSession } from "next-auth/react"
 import { useEffect, useState } from "react"
 import SignaturePad, { useSignaturePad } from "@/components/signature-pad"
 import { WaitModal } from "./wait-modal"
+import { useHolidays } from "../_hooks/use-holidays"
+import { contarDiasHabiles, contarDiasTotales, feriadosEnRango, formatoDiaMes } from "../_lib/dias-habiles"
 
 interface VacationPreviewProps {
   open: boolean
@@ -78,29 +80,30 @@ export function VacationPreview({ open, onOpenChange, data, onSubmitSuccess }: V
       }
     }, [session]);
   
+  // Feriados generales: el backend los descuenta del saldo, así que la vista previa
+  // debe mostrar el mismo número que luego se restará.
+  const { feriados, nombres, cargadosAVacaciones, trabajaSabado } = useHolidays()
+
   const calculateDays = () => {
-    if (!data.startDate || !data.endDate) return { total: 0, workdays: 0 }
+    if (!data.startDate || !data.endDate) {
+      return { total: 0, workdays: 0, feriadosRango: [] as string[], cargadosRango: [] as string[] }
+    }
 
     const isSingleDay = data.startDate.getTime() === data.endDate.getTime()
     const halfDayMultiplier = data.halfDay && isSingleDay ? 0.5 : 1
 
-    const totalDays =
-      (Math.ceil((data.endDate.getTime() - data.startDate.getTime()) / (1000 * 60 * 60 * 24)) + 1) *
-      halfDayMultiplier
+    const totalDays = contarDiasTotales(data.startDate, data.endDate) * halfDayMultiplier
+    const workdays = contarDiasHabiles(data.startDate, data.endDate, feriados, trabajaSabado) * halfDayMultiplier
+    const feriadosRango = feriadosEnRango(data.startDate, data.endDate, feriados, trabajaSabado)
+    // Feriados que la empresa carga a vacaciones: sí se descuentan, se avisa al empleado.
+    const cargadosRango = feriadosEnRango(
+      data.startDate, data.endDate, new Set(cargadosAVacaciones.keys()), trabajaSabado,
+    )
 
-    let workdayCount = 0
-    const current = new Date(data.startDate)
-    while (current <= data.endDate) {
-      const dow = current.getDay()
-      if (dow !== 0 && dow !== 6) workdayCount++
-      current.setDate(current.getDate() + 1)
-    }
-    const workdays = workdayCount * halfDayMultiplier
-
-    return { total: totalDays, workdays }
+    return { total: totalDays, workdays, feriadosRango, cargadosRango }
   }
 
-  const { total, workdays } = calculateDays()
+  const { total, workdays, feriadosRango, cargadosRango } = calculateDays()
 
 const handleSubmit = async () => {
         const dataURL = signatureData; // "data:image/png;base64,...."
@@ -156,8 +159,15 @@ const handleSubmit = async () => {
             }
           );
 
-          const result = await res.json();
+          const result = await res.json().catch(() => null);
           if (!res.ok) {
+            // Se muestra el mensaje del backend tal cual (p. ej. el 409 por solape
+            // de fechas con otra solicitud); si no viene, uno genérico.
+            setErrorMessage(
+              result && typeof result.error === "string"
+                ? result.error
+                : "No se pudo enviar la solicitud. Intenta de nuevo."
+            )
             setModalStatus("error")
             console.error("Error al enviar la solicitud:", (result && result.error) ? result.error : result);
             return;
@@ -170,7 +180,10 @@ const handleSubmit = async () => {
             onSubmitSuccess();
           }
         } catch (err) {
+          // Sin esto el modal se quedaba en "cargando" sin botón de cierre.
           console.error("Error inesperado:", err);
+          setErrorMessage("Error de conexión. Intenta de nuevo.")
+          setModalStatus("error")
         }
       };
 
@@ -242,6 +255,26 @@ const handleSubmit = async () => {
                     <div className="text-sm text-blue-700">Días Laborables</div>
                   </div>
                 </div>
+                {feriadosRango.length > 0 && (
+                  <p className="mt-3 text-xs text-blue-800 text-center">
+                    Feriados no descontados:{" "}
+                    {feriadosRango
+                      .map((iso) => `${formatoDiaMes(iso)}${nombres.get(iso) ? ` (${nombres.get(iso)})` : ""}`)
+                      .join(", ")}
+                  </p>
+                )}
+                {cargadosRango.map((iso) => (
+                  <p key={iso} className="mt-2 text-xs text-amber-800 text-center">
+                    El {formatoDiaMes(iso)}
+                    {cargadosAVacaciones.get(iso) ? ` (${cargadosAVacaciones.get(iso)})` : ""} se descuenta de tus
+                    vacaciones por política de la empresa
+                  </p>
+                ))}
+                {trabajaSabado && (
+                  <p className="mt-2 text-xs text-blue-800 text-center">
+                    Tu área trabaja sábado: los sábados cuentan como día de vacaciones
+                  </p>
+                )}
               </div>
 
               {data.comments && data.comments.trim() !== "" && (
