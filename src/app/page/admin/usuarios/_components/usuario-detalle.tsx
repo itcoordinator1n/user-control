@@ -11,7 +11,6 @@ import {
   Clock,
   Copy,
   Fingerprint,
-  History,
   KeyRound,
   Link2,
   Mail,
@@ -34,7 +33,6 @@ import {
 } from "@/components/ui/dropdown-menu";
 import {
   ConfirmDestructive,
-  EmptyState,
   ErrorState,
   GroupedList,
   GroupedListItem,
@@ -50,6 +48,7 @@ import { accesoRelativo, fechaLarga, mesAnio, nombrePropio, telefonoBonito } fro
 import { AvatarUsuario } from "./avatar-usuario";
 import { estadoUsuario } from "./fila-usuario";
 import { CredencialesDialog, type AccionCredencial } from "./credenciales";
+import { CronologiaEntidad } from "../../auditoria/_components/cronologia-entidad";
 
 export interface UsuarioDetalleProps {
   id: number;
@@ -282,12 +281,8 @@ export function UsuarioDetalle({ id, permisos, enPanel = false, onEditar, onVerU
         />
       </GroupedList>
 
-      <GroupedList title="Actividad reciente">
-        <li className="p-3">
-          {/* fase 4: cronología de audit_event para esta entidad */}
-          <EmptyState icon={History} title="Disponible con la auditoría nueva" className="border-0 py-8" />
-        </li>
-      </GroupedList>
+      {/* Cronología de audit_event de este usuario (fase 4) */}
+      <CronologiaEntidad type="usuario" id={u.id} limite={5} titulo="Actividad reciente" />
 
       {!enPanel && (permisos.credenciales || permisos.estado) && (
         <StickyToolbar className="md:hidden">

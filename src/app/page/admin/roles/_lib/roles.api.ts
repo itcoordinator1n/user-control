@@ -115,7 +115,7 @@ export interface GuardarRolInput {
   removeUserIds?: number[];
 }
 
-export type TabRol = "permisos" | "usuarios" | "uso";
+export type TabRol = "permisos" | "usuarios" | "uso" | "historial";
 export type FlagRol = "sensibles" | "sin_usuarios";
 
 export interface RolesParams {
@@ -691,7 +691,7 @@ export function useEliminarRol() {
 // ───────────────────────── URL ↔ parámetros ─────────────────────────
 
 const FLAGS: FlagRol[] = ["sensibles", "sin_usuarios"];
-const TABS: TabRol[] = ["permisos", "usuarios", "uso"];
+const TABS: TabRol[] = ["permisos", "usuarios", "uso", "historial"];
 
 function leerParams(sp: URLSearchParams): RolesParams {
   const plat = sp.get("plat");

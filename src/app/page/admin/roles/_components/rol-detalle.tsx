@@ -59,6 +59,7 @@ import { nombrePropio } from "../../usuarios/_lib/formato";
 import { AvatarUsuario } from "../../usuarios/_components/avatar-usuario";
 import { estadosRol } from "./fila-rol";
 import { RolDatosDialog } from "./rol-datos-form";
+import { CronologiaEntidad } from "../../auditoria/_components/cronologia-entidad";
 
 export interface RolDetalleProps {
   id: number;
@@ -343,7 +344,7 @@ export function RolDetalle({ id, permisos, enPanel = false, onEliminado }: RolDe
 
       {/* Segmentos */}
       <Tabs value={tab} onValueChange={(v) => setTab(v as TabRol)}>
-        <TabsList className="grid h-11 w-full grid-cols-3 md:h-10">
+        <TabsList className="grid h-11 w-full grid-cols-4 md:h-10">
           <TabsTrigger value="permisos" className="h-9 gap-1.5 md:h-8">
             Permisos <span className="text-xs text-muted-foreground tabular-nums">{seleccion.size}</span>
           </TabsTrigger>
@@ -351,6 +352,7 @@ export function RolDetalle({ id, permisos, enPanel = false, onEliminado }: RolDe
             Usuarios <span className="text-xs text-muted-foreground tabular-nums">{usuariosVisibles.length}</span>
           </TabsTrigger>
           <TabsTrigger value="uso" className="h-9 md:h-8">Dónde se usa</TabsTrigger>
+          <TabsTrigger value="historial" className="h-9 md:h-8">Historial</TabsTrigger>
         </TabsList>
 
         {/* ── Permisos ── */}
@@ -469,6 +471,11 @@ export function RolDetalle({ id, permisos, enPanel = false, onEliminado }: RolDe
               )}
             </>
           )}
+        </TabsContent>
+
+        {/* ── Historial (auditoría, fase 4) ── */}
+        <TabsContent value="historial" className="mt-4 space-y-4">
+          <CronologiaEntidad type="rol" id={r.id} limite={10} />
         </TabsContent>
       </Tabs>
 
